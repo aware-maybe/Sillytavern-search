@@ -1,0 +1,382 @@
+/* Preset & Chat Search — uses SillyTavern theme variables so it follows your theme */
+
+/* ---------- shared ---------- */
+.stps-pm-hidden,
+.stps-sf-hidden {
+    display: none !important;
+}
+
+.stps-force-open {
+    display: block !important;
+}
+
+.stps-input {
+    flex: 1 1 auto;
+    min-width: 0;
+    margin: 0 !important;
+}
+
+.stps-filter-box mark,
+.stps-pop mark,
+.stps-snippet mark {
+    background-color: var(--SmartThemeQuoteColor, #e18a24);
+    color: var(--SmartThemeBlurTintColor, #000);
+    border-radius: 3px;
+    padding: 0 1px;
+}
+
+/* ---------- preset search button + popover ---------- */
+.stps-preset-btn {
+    flex: 0 0 auto;
+}
+
+.stps-pop {
+    box-sizing: border-box;
+    position: fixed;
+    z-index: 9000;
+    display: flex;
+    flex-direction: column;
+    max-height: min(60vh, 440px);
+    padding: 6px;
+    gap: 6px;
+    background-color: var(--SmartThemeBlurTintColor, rgba(23, 23, 23, 0.95));
+    backdrop-filter: blur(var(--SmartThemeBlurStrength, 10px));
+    -webkit-backdrop-filter: blur(var(--SmartThemeBlurStrength, 10px));
+    border: 1px solid var(--SmartThemeBorderColor, #555);
+    border-radius: 10px;
+    box-shadow: 0 6px 24px var(--SmartThemeShadowColor, rgba(0, 0, 0, 0.6));
+    color: var(--SmartThemeBodyColor, #ddd);
+}
+
+.stps-pop-head {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+}
+
+.stps-pop-count {
+    flex: 0 0 auto;
+    font-size: 0.85em;
+    opacity: 0.7;
+}
+
+.stps-pop-list {
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    min-height: 0;
+}
+
+.stps-pop-item {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding: 6px 8px;
+    border-radius: 6px;
+    cursor: pointer;
+    line-height: 1.3;
+}
+
+.stps-pop-item:hover,
+.stps-pop-item.active {
+    background-color: var(--white30a, rgba(255, 255, 255, 0.12));
+}
+
+.stps-pop-item.disabled {
+    opacity: 0.4;
+    cursor: default;
+}
+
+.stps-pop-check {
+    flex: 0 0 1em;
+    visibility: hidden;
+    color: var(--SmartThemeQuoteColor, #e18a24);
+}
+
+.stps-pop-item.selected .stps-pop-check {
+    visibility: visible;
+}
+
+.stps-pop-text {
+    flex: 1 1 auto;
+    overflow-wrap: anywhere;
+}
+
+.stps-pop-group {
+    flex: 0 0 auto;
+    font-size: 0.8em;
+    opacity: 0.6;
+}
+
+.stps-empty {
+    padding: 10px;
+    text-align: center;
+    opacity: 0.7;
+}
+
+/* ---------- filter boxes (prompt manager, settings panel) ---------- */
+.stps-filter-box {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    margin: 4px 0 6px;
+}
+
+.stps-filter-box > i {
+    opacity: 0.7;
+}
+
+.stps-filter-count {
+    flex: 0 0 auto;
+    font-size: 0.85em;
+    opacity: 0.75;
+    min-width: 2em;
+    text-align: right;
+}
+
+/* ---------- chat search panel ---------- */
+.stps-panel {
+    box-sizing: border-box;
+    position: fixed;
+    top: calc(var(--topBarBlockSize, 50px) + 8px);
+    left: 50%;
+    transform: translateX(-50%);
+    width: min(620px, calc(100vw - 16px));
+    max-height: min(75vh, 720px);
+    z-index: 3100;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    padding: 8px;
+    background-color: var(--SmartThemeBlurTintColor, rgba(23, 23, 23, 0.95));
+    backdrop-filter: blur(var(--SmartThemeBlurStrength, 10px));
+    -webkit-backdrop-filter: blur(var(--SmartThemeBlurStrength, 10px));
+    border: 1px solid var(--SmartThemeBorderColor, #555);
+    border-radius: 10px;
+    box-shadow: 0 6px 28px var(--SmartThemeShadowColor, rgba(0, 0, 0, 0.6));
+    color: var(--SmartThemeBodyColor, #ddd);
+}
+
+.stps-panel[hidden],
+.stps-opts[hidden] {
+    display: none !important;
+}
+
+.stps-row {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+}
+
+.stps-row .menu_button {
+    flex: 0 0 auto;
+    margin: 0;
+}
+
+.stps-dim {
+    opacity: 0.7;
+    padding: 0 4px;
+}
+
+.stps-count {
+    flex: 0 0 auto;
+    min-width: 3em;
+    text-align: center;
+    font-size: 0.85em;
+    opacity: 0.8;
+}
+
+.stps-opts {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    padding: 6px;
+    border: 1px solid var(--SmartThemeBorderColor, #555);
+    border-radius: 8px;
+}
+
+.stps-scope {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+}
+
+.stps-scope select {
+    flex: 1 1 auto;
+    margin: 0;
+}
+
+.stps-checks {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px 14px;
+}
+
+.stps-checks .checkbox_label {
+    margin: 0;
+}
+
+.stps-status {
+    font-size: 0.85em;
+    opacity: 0.85;
+    min-height: 0;
+}
+
+.stps-status:empty {
+    display: none;
+}
+
+.stps-error {
+    color: var(--fullred, #e44);
+}
+
+.stps-results {
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+}
+
+.stps-results:empty {
+    display: none;
+}
+
+.stps-chat-head {
+    position: sticky;
+    top: 0;
+    z-index: 1;
+    padding: 4px 6px;
+    font-size: 0.85em;
+    font-weight: bold;
+    background-color: var(--SmartThemeBlurTintColor, rgba(23, 23, 23, 0.95));
+    border-bottom: 1px solid var(--SmartThemeBorderColor, #555);
+    overflow-wrap: anywhere;
+}
+
+.stps-result {
+    padding: 6px 8px;
+    border-radius: 8px;
+    border: 1px solid transparent;
+    cursor: pointer;
+}
+
+.stps-result:hover {
+    background-color: var(--white30a, rgba(255, 255, 255, 0.08));
+}
+
+.stps-result.active {
+    border-color: var(--SmartThemeQuoteColor, #e18a24);
+    background-color: var(--white30a, rgba(255, 255, 255, 0.1));
+}
+
+.stps-meta {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 4px 8px;
+    font-size: 0.85em;
+}
+
+.stps-name {
+    overflow-wrap: anywhere;
+}
+
+.stps-id,
+.stps-date {
+    opacity: 0.65;
+}
+
+.stps-date {
+    margin-left: auto;
+}
+
+.stps-badge,
+.stps-tag {
+    font-size: 0.8em;
+    padding: 0 5px;
+    border-radius: 4px;
+    border: 1px solid var(--SmartThemeBorderColor, #555);
+    opacity: 0.85;
+    font-weight: normal;
+}
+
+.stps-badge.user {
+    color: var(--SmartThemeQuoteColor, #e18a24);
+}
+
+.stps-badge.char {
+    color: var(--SmartThemeEmColor, #aaa);
+}
+
+.stps-snippet {
+    margin-top: 2px;
+    font-size: 0.92em;
+    line-height: 1.35;
+    overflow-wrap: anywhere;
+    opacity: 0.95;
+}
+
+/* highlighted message in the chat */
+#chat .mes.stps-flash {
+    animation: stps-flash 2.2s ease-out;
+}
+
+@keyframes stps-flash {
+    0%,
+    35% {
+        box-shadow: inset 0 0 0 2px var(--SmartThemeQuoteColor, #e18a24), 0 0 14px var(--SmartThemeQuoteColor, #e18a24);
+    }
+
+    100% {
+        box-shadow: none;
+    }
+}
+
+/* CSS Custom Highlight API (does not touch the message DOM). Ignored by browsers without support. */
+::highlight(stps-match) {
+    background-color: rgba(255, 200, 0, 0.55);
+    color: inherit;
+}
+
+/* ---------- extension settings ---------- */
+.stps-settings-body {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+}
+
+.stps-settings .stps-indent {
+    margin-left: 1.6em;
+}
+
+.stps-set-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+}
+
+.stps-set-row input {
+    width: 6em;
+    margin: 0;
+}
+
+/* ---------- small screens ---------- */
+@media (max-width: 1000px) {
+    .stps-panel {
+        top: calc(var(--topBarBlockSize, 50px) + 4px);
+        width: calc(100vw - 10px);
+        max-height: 65dvh;
+    }
+
+    /* 16px stops iOS from zooming into the field */
+    .stps-input,
+    .stps-panel select {
+        font-size: 16px;
+    }
+
+    .stps-date {
+        margin-left: 0;
+    }
+}
