@@ -1007,6 +1007,7 @@ function addSettingsUi() {
                 <div class="menu_button" id="stps_open_btn"><i class="fa-solid fa-magnifying-glass"></i>&nbsp;Open chat search</div>
             </div></div>
         </div>`;
+    wrap.querySelector('.stps-settings-body').append(buildStarkitLookControls());
     host.appendChild(wrap);
 
     wrap.querySelectorAll('input[data-set]').forEach((cb) => {
@@ -1129,14 +1130,62 @@ function bindEvents() {
 
 /* ---------- Starkit look ----------
  * The Starkit extensions share two looks: Space Age (the default) and Classic, which
- * follows your SillyTavern theme. The Starkit Hangar has the switch. It saves the choice
- * in extensionSettings.starkit.style and toggles the class on <body> for every Starkit
- * extension at once. This applies the saved choice even when the Hangar is not installed. */
+ * follows your SillyTavern theme. There are two switches, both saved in
+ * extensionSettings.starkit and shared by every Starkit extension:
+ *   panelStyle  the extension panels (the Hangar and each extension's settings)
+ *   style       everything outside them (search bars, the shortcut bar, popups)
+ * Each switch toggles one class on <body>, so a change restyles every Starkit
+ * extension at once. Every copy of the switches listens for "starkit:look" to stay in step. */
+const STARKIT_LOOKS = [
+    { key: 'panelStyle', cls: 'starkit-space-age-panels', label: 'Extension panels', hint: 'The Starkit Hangar and these settings' },
+    { key: 'style', cls: 'starkit-space-age', label: 'Outside the panels', hint: 'Search bars, the shortcut bar and popups' },
+];
+
+function getStarkitLook(key) {
+    const saved = SillyTavern.getContext().extensionSettings?.starkit ?? {};
+    // Before there were two switches, "style" set both; the panels follow it until set on their own.
+    const value = key === 'panelStyle' ? (saved.panelStyle ?? saved.style) : saved.style;
+    return value === 'classic' ? 'classic' : 'space-age';
+}
+
 function applyStarkitStyle() {
     try {
-        const style = SillyTavern.getContext().extensionSettings?.starkit?.style;
-        document.body.classList.toggle('starkit-space-age', style !== 'classic');
+        for (const look of STARKIT_LOOKS) {
+            document.body.classList.toggle(look.cls, getStarkitLook(look.key) === 'space-age');
+        }
     } catch { /* keep the current look */ }
+}
+
+function setStarkitLook(key, value) {
+    const c = SillyTavern.getContext();
+    if (!c.extensionSettings.starkit || typeof c.extensionSettings.starkit !== 'object') c.extensionSettings.starkit = {};
+    c.extensionSettings.starkit[key] = value === 'classic' ? 'classic' : 'space-age';
+    c.saveSettingsDebounced();
+    applyStarkitStyle();
+    document.dispatchEvent(new CustomEvent('starkit:look'));
+}
+
+/** The two Look switches, ready to drop into a settings drawer. */
+function buildStarkitLookControls() {
+    const box = document.createElement('div');
+    box.className = 'starkit-look';
+    const paint = () => {
+        box.innerHTML = '<div class="starkit-look-title">Look <small>shared by every Starkit extension</small></div>' + STARKIT_LOOKS.map(look => {
+            const current = getStarkitLook(look.key);
+            const button = (value, text) => `<button type="button" class="starkit-look-btn${current === value ? ' is-on' : ''}" data-key="${look.key}" data-value="${value}" aria-pressed="${current === value}">${text}</button>`;
+            return `<div class="starkit-look-row">
+                <div class="starkit-look-text"><span>${look.label}</span><small>${look.hint}</small></div>
+                <div class="starkit-look-seg" role="group" aria-label="${look.label}">${button('space-age', 'Space Age')}${button('classic', 'Classic')}</div>
+            </div>`;
+        }).join('');
+    };
+    box.addEventListener('click', event => {
+        const button = event.target.closest('.starkit-look-btn');
+        if (button) setStarkitLook(button.dataset.key, button.dataset.value);
+    });
+    document.addEventListener('starkit:look', paint);
+    paint();
+    return box;
 }
 
 function boot() {
