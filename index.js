@@ -1,1160 +1,896 @@
-/*
- * Preset & Chat Search — a SillyTavern UI extension
- *
- *  1. Adds a search button next to every preset dropdown (Chat Completion, Text Completion,
- *     KoboldAI, NovelAI, Context / Instruct / System Prompt / Reasoning templates, Connection
- *     profiles, plus any extra <select> you list in the settings).
- *  2. Adds a filter box to the Chat Completion Prompt Manager (searches names and contents).
- *  3. Adds a filter box at the top of the AI Response Configuration panel (filters sliders/settings).
- *  4. Adds a chat search panel (wand menu, Ctrl+Shift+F, or /chatsearch) that searches the
- *     current chat or every chat with the current character / group and jumps to the message.
- *
- * Everything goes through SillyTavern.getContext(), so the extension does not depend on the
- * folder it is installed into and does not import SillyTavern's internal modules.
- */
+// Selective Chat Export for SillyTavern
+// Opens a picker listing every message in the current chat, lets you choose which
+// ones to keep, and downloads them as a plain .txt file.
 
-const MODULE = 'presetChatSearch';
-const LOG = '[Preset & Chat Search]';
+const MODULE_NAME = 'selective_chat_export';
 
-const DEFAULTS = Object.freeze({
-    presetSearch: true,
-    promptFilter: true,
-    promptContent: true,
-    settingsFilter: true,
-    chatSearch: true,
-    hotkey: true,
-    extraSelectors: '',
-    caseSensitive: false,
-    useRegex: false,
-    wholeWord: false,
-    includeUser: true,
-    includeChar: true,
-    includeSystem: true,
-    includeSwipes: false,
-    newestFirst: true,
-    scope: 'current',
-    maxResults: 300,
-    snippetChars: 60,
-    lastQuery: '',
-});
+const defaultSettings = {
+    includeNames: true,
+    includeTimestamps: false,
+    includeNumbers: false,
+    stripHtml: true,
+    hideSystem: true,
+    includeScSummary: false,
+    separator: 'blank', // 'blank' | 'line' | 'none'
+    newestFirst: false, // message order in the on-screen list only (file is always oldest → newest)
+    // Saved "remove text between tags" rules. Each: { id, start, end, enabled }
+    excludeRules: [],
+};
 
-/** Preset dropdowns that get a search button. Missing ones are skipped silently. */
-const PRESET_SELECTS = [
-    ['#settings_preset_openai', 'Chat Completion presets'],
-    ['#settings_preset_textgenerationwebui', 'Text Completion presets'],
-    ['#settings_preset', 'KoboldAI presets'],
-    ['#settings_preset_novel', 'NovelAI presets'],
-    ['#context_presets', 'Context templates'],
-    ['#instruct_presets', 'Instruct templates'],
-    ['#sysprompt_select', 'System prompts'],
-    ['#reasoning_select', 'Reasoning templates'],
-    ['#connection_profiles', 'Connection profiles'],
-];
-
-/* ------------------------------------------------------------------ */
-/* Small helpers                                                       */
-/* ------------------------------------------------------------------ */
-
-const getCtx = () => SillyTavern.getContext();
-const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-const escapeHtml = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-const escapeRegex = (s) => String(s).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-const terms = (q) => String(q ?? '').toLowerCase().split(/\s+/).filter(Boolean);
-
-function debounce(fn, ms) {
-    let t = null;
-    const wrapped = (...args) => {
-        clearTimeout(t);
-        t = setTimeout(() => { t = null; fn(...args); }, ms);
-    };
-    wrapped.cancel = () => { clearTimeout(t); t = null; };
-    wrapped.pending = () => t !== null;
-    return wrapped;
+function ctx() {
+    return SillyTavern.getContext();
 }
 
-function toast(type, msg) {
-    try { window.toastr?.[type]?.(msg, 'Search'); } catch { /* ignore */ }
-}
-
-function settings() {
-    const ctx = getCtx();
-    if (!ctx.extensionSettings[MODULE] || typeof ctx.extensionSettings[MODULE] !== 'object') {
-        ctx.extensionSettings[MODULE] = {};
+function getSettings() {
+    const { extensionSettings } = ctx();
+    if (!extensionSettings[MODULE_NAME]) {
+        extensionSettings[MODULE_NAME] = structuredClone(defaultSettings);
     }
-    const s = ctx.extensionSettings[MODULE];
-    for (const [k, v] of Object.entries(DEFAULTS)) {
-        if (s[k] === undefined) s[k] = v;
+    for (const key of Object.keys(defaultSettings)) {
+        if (extensionSettings[MODULE_NAME][key] === undefined) {
+            extensionSettings[MODULE_NAME][key] = structuredClone(defaultSettings[key]);
+        }
     }
-    return s;
+    if (!Array.isArray(extensionSettings[MODULE_NAME].excludeRules)) {
+        extensionSettings[MODULE_NAME].excludeRules = [];
+    }
+    return extensionSettings[MODULE_NAME];
 }
 
 function saveSettings() {
-    try { getCtx().saveSettingsDebounced(); } catch (e) { console.warn(LOG, 'save failed', e); }
+    ctx().saveSettingsDebounced();
 }
 
-function getEventTypes() {
-    const ctx = getCtx();
-    return ctx.eventTypes || ctx.event_types || {};
+function escapeHtml(str) {
+    return String(str ?? '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;');
 }
 
-/* ------------------------------------------------------------------ */
-/* Text matching                                                       */
-/* ------------------------------------------------------------------ */
-
-/** Builds a global RegExp from the query and options. Throws on an invalid user regex. */
-function buildMatcher(query, opts) {
-    if (!query) return null;
-    const flags = 'g' + (opts.caseSensitive ? '' : 'i');
-    const src = opts.useRegex ? query : escapeRegex(query);
-    if (opts.wholeWord) {
-        try {
-            return new RegExp(`(?<![\\p{L}\\p{N}_])(?:${src})(?![\\p{L}\\p{N}_])`, flags + 'u');
-        } catch {
-            return new RegExp(`\\b(?:${src})\\b`, flags);
-        }
-    }
-    return new RegExp(src, flags);
+function stripHtml(text) {
+    // Turn <br> and block closers into line breaks, then drop remaining tags.
+    let out = String(text ?? '')
+        .replace(/<br\s*\/?>/gi, '\n')
+        .replace(/<\/(p|div|li|h[1-6])>/gi, '\n')
+        .replace(/<[^>]+>/g, '');
+    const ta = document.createElement('textarea');
+    ta.innerHTML = out; // decodes &amp; etc.
+    return ta.value.replace(/\n{3,}/g, '\n\n').trim();
 }
 
-/** Returns [start, end] pairs for every non-empty match. */
-function findAll(text, re, limit = 1000) {
-    const out = [];
-    if (!re || !text) return out;
-    re.lastIndex = 0;
-    let m;
-    while ((m = re.exec(text)) !== null && out.length < limit) {
-        if (m[0].length === 0) { re.lastIndex++; continue; }
-        out.push([m.index, m.index + m[0].length]);
-    }
-    re.lastIndex = 0;
-    return out;
+// ─── Message classification ──────────────────────────────────────────
+// SillyTavern's /hide (used by you AND by Summaryception) works by setting
+// is_system = true on an ordinary message. So is_system alone does NOT mean
+// "system message". We split messages into:
+//   • ghosted  – hidden by Summaryception (extra.sc_ghosted === true)
+//   • hidden   – hidden by you with /hide or the eye icon
+//   • system   – genuine SillyTavern system notices (help text, errors, etc.)
+//   • normal   – everything else
+// This extension never changes any of these flags; it only reads them.
+
+const ST_SYSTEM_NAME = 'SillyTavern System';
+
+function isSummaryceptionGhost(msg) {
+    return msg?.extra?.sc_ghosted === true;
 }
 
-function makeSnippet(text, ranges, ctxChars) {
-    const [s0, e0] = ranges[0];
-    const start = Math.max(0, s0 - ctxChars);
-    const end = Math.min(text.length, e0 + ctxChars * 2);
-    let html = start > 0 ? '… ' : '';
-    let pos = start;
-    for (const [a, b] of ranges) {
-        if (a < pos) continue;
-        if (b > end) break;
-        html += escapeHtml(text.slice(pos, a)) + '<mark>' + escapeHtml(text.slice(a, b)) + '</mark>';
-        pos = b;
-    }
-    html += escapeHtml(text.slice(pos, end)) + (end < text.length ? ' …' : '');
-    return html.replace(/\s*\n\s*/g, ' ↵ ');
+function isRealSystemMessage(msg) {
+    if (!msg || isSummaryceptionGhost(msg)) return false;
+    if (!msg.is_system) return false;
+    if (msg.name === ST_SYSTEM_NAME) return true;
+    // ST's built-in system notices carry an extra.type (help, generic, etc.).
+    // Narrator (/sys) messages also use extra.type, but those are story content.
+    const type = msg.extra?.type;
+    return Boolean(type) && type !== 'narrator';
 }
 
-/** Searches an array of chat messages. Index in the array == mesid in the DOM. */
-function searchMessages(messages, re, s) {
-    const results = [];
-    if (!Array.isArray(messages)) return results;
-    messages.forEach((m, i) => {
-        if (!m || typeof m !== 'object') return;
-        const isSystem = !!m.is_system;
-        const isUser = !!m.is_user;
-        if (isSystem && !s.includeSystem) return;
-        if (!isSystem && isUser && !s.includeUser) return;
-        if (!isSystem && !isUser && !s.includeChar) return;
+function isUserHidden(msg) {
+    return Boolean(msg?.is_system || msg?.is_hidden) && !isSummaryceptionGhost(msg) && !isRealSystemMessage(msg);
+}
 
-        const text = String(m.mes ?? '');
-        let ranges = findAll(text, re);
-        let usedText = text;
-        let swipe = null;
-        if (!ranges.length && s.includeSwipes && Array.isArray(m.swipes)) {
-            for (let k = 0; k < m.swipes.length; k++) {
-                if (k === m.swipe_id) continue;
-                const t = String(m.swipes[k] ?? '');
-                const r = findAll(t, re);
-                if (r.length) { ranges = r; usedText = t; swipe = k; break; }
+// Kept for the "hide system messages" option: only real system notices.
+function isSystemMessage(msg) {
+    return isRealSystemMessage(msg);
+}
+
+// ─── Summaryception summary (read-only) ──────────────────────────────
+// Summaryception stores snippets in chatMetadata.summaryception.layers.
+// Order matches its own injection: deepest (oldest, most compressed) layer
+// first, layer 0 (most recent detail) last.
+function getSummaryceptionSnippets() {
+    try {
+        const store = ctx().chatMetadata?.summaryception;
+        const layers = Array.isArray(store?.layers) ? store.layers : [];
+        const snippets = [];
+        for (let i = layers.length - 1; i >= 0; i--) {
+            const layer = layers[i];
+            if (!Array.isArray(layer)) continue;
+            for (const sn of layer) {
+                const text = typeof sn === 'string' ? sn : sn?.text;
+                if (text && String(text).trim()) snippets.push(String(text).trim());
             }
         }
-        if (!ranges.length) return;
-        results.push({
-            mesId: i,
-            name: m.name || (isUser ? 'You' : 'Character'),
-            isUser,
-            isSystem,
-            date: m.send_date,
-            count: ranges.length,
-            swipe,
-            snippet: makeSnippet(usedText, ranges, Number(s.snippetChars) || 60),
-        });
-    });
-    return results;
+        return snippets;
+    } catch {
+        return [];
+    }
 }
 
-function formatDate(value) {
-    if (value === undefined || value === null || value === '') return '';
+function buildSummaryceptionBlock() {
+    const snippets = getSummaryceptionSnippets();
+    if (!snippets.length) return '';
+    return '=== Story summary (Summaryception) ===\n'
+        + snippets.map((t, i) => `${i + 1}. ${t}`).join('\n')
+        + '\n=== End of summary ===\n\n';
+}
+
+function getChatTitle() {
+    const c = ctx();
     try {
-        const ctx = getCtx();
-        if (typeof ctx.timestampToMoment === 'function') {
-            const m = ctx.timestampToMoment(value);
-            if (m && typeof m.isValid === 'function' && m.isValid()) return m.format('lll');
+        if (c.groupId) {
+            const group = c.groups?.find(g => g.id === c.groupId);
+            if (group?.name) return group.name;
         }
-    } catch { /* fall through */ }
-    return String(value).slice(0, 24);
-}
-
-/* ------------------------------------------------------------------ */
-/* 1. Preset dropdown search                                           */
-/* ------------------------------------------------------------------ */
-
-let presetPop = null;
-
-function getPresetSelectors() {
-    const extra = String(settings().extraSelectors || '')
-        .split('\n')
-        .map((l) => l.trim())
-        .filter(Boolean)
-        .map((sel) => [sel, sel]);
-    return [...PRESET_SELECTS, ...extra];
-}
-
-function ensurePresetButtons() {
-    if (!settings().presetSearch) {
-        document.querySelectorAll('.stps-preset-btn').forEach((b) => b.remove());
-        return;
-    }
-    for (const [sel, label] of getPresetSelectors()) {
-        let nodes;
-        try { nodes = document.querySelectorAll(sel); } catch { continue; }
-        nodes.forEach((select) => {
-            if (!(select instanceof HTMLSelectElement)) return;
-            if (select._stpsBtn && select._stpsBtn.isConnected) return;
-            const btn = document.createElement('div');
-            btn.className = 'menu_button menu_button_icon fa-solid fa-magnifying-glass stps-preset-btn';
-            btn.title = `Search ${label}`;
-            btn.setAttribute('role', 'button');
-            btn.tabIndex = 0;
-            const open = (e) => {
-                e.preventDefault();
-                e.stopPropagation();
-                if (presetPop && presetPop.select === select) { closePresetPicker(); return; }
-                openPresetPicker(select, btn, label);
-            };
-            btn.addEventListener('click', open);
-            btn.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') open(e); });
-            const next = select.nextElementSibling;
-            const anchor = next && next.classList && next.classList.contains('select2-container') ? next : select;
-            anchor.insertAdjacentElement('afterend', btn);
-            select._stpsBtn = btn;
-        });
-    }
-}
-
-function closePresetPicker() {
-    if (!presetPop) return;
-    document.removeEventListener('pointerdown', presetPop.onOutside, true);
-    document.removeEventListener('scroll', presetPop.onScroll, true);
-    window.removeEventListener('resize', presetPop.onScroll);
-    presetPop.el.remove();
-    presetPop = null;
-}
-
-function openPresetPicker(select, anchor, label) {
-    closePresetPicker();
-
-    const el = document.createElement('div');
-    el.className = 'stps-pop';
-    el.innerHTML = `
-        <div class="stps-pop-head">
-            <input class="text_pole stps-input" type="search" autocomplete="off" spellcheck="false" placeholder="Search ${escapeHtml(label)}…">
-            <span class="stps-pop-count"></span>
-        </div>
-        <div class="stps-pop-list" role="listbox"></div>`;
-    document.body.appendChild(el);
-
-    const input = el.querySelector('input');
-    const list = el.querySelector('.stps-pop-list');
-    const countEl = el.querySelector('.stps-pop-count');
-    const options = Array.from(select.options)
-        .map((o, i) => ({
-            i,
-            text: (o.textContent || '').trim(),
-            group: o.parentElement && o.parentElement.tagName === 'OPTGROUP' ? o.parentElement.label : '',
-            disabled: o.disabled,
-        }))
-        .filter((o) => o.text);
-
-    let visible = [];
-    let active = 0;
-
-    const highlight = (text, ts) => {
-        if (!ts.length) return escapeHtml(text);
-        const re = new RegExp(ts.map(escapeRegex).join('|'), 'gi');
-        const ranges = findAll(text, re);
-        if (!ranges.length) return escapeHtml(text);
-        let out = '';
-        let pos = 0;
-        for (const [a, b] of ranges) {
-            out += escapeHtml(text.slice(pos, a)) + '<mark>' + escapeHtml(text.slice(a, b)) + '</mark>';
-            pos = b;
+        if (c.characterId !== undefined && c.characters?.[c.characterId]?.name) {
+            return c.characters[c.characterId].name;
         }
-        return out + escapeHtml(text.slice(pos));
-    };
-
-    const render = () => {
-        const ts = terms(input.value);
-        visible = options.filter((o) => {
-            const hay = (o.text + ' ' + o.group).toLowerCase();
-            return ts.every((t) => hay.includes(t));
-        });
-        if (active >= visible.length) active = Math.max(0, visible.length - 1);
-        countEl.textContent = `${visible.length}/${options.length}`;
-        if (!visible.length) {
-            list.innerHTML = '<div class="stps-empty">No matches</div>';
-            return;
-        }
-        list.innerHTML = visible.map((o, idx) => `
-            <div class="stps-pop-item${idx === active ? ' active' : ''}${o.i === select.selectedIndex ? ' selected' : ''}${o.disabled ? ' disabled' : ''}"
-                 role="option" data-idx="${idx}">
-                <span class="stps-pop-check fa-solid fa-check"></span>
-                <span class="stps-pop-text">${highlight(o.text, ts)}</span>
-                ${o.group ? `<span class="stps-pop-group">${escapeHtml(o.group)}</span>` : ''}
-            </div>`).join('');
-    };
-
-    const scrollActive = () => {
-        const item = list.querySelector('.stps-pop-item.active');
-        if (item) item.scrollIntoView({ block: 'nearest' });
-    };
-
-    const choose = (o) => {
-        if (!o || o.disabled) return;
-        closePresetPicker();
-        if (select.selectedIndex === o.i) return;
-        select.selectedIndex = o.i;
-        // A native bubbling event reaches jQuery handlers, delegated handlers and select2.
-        select.dispatchEvent(new Event('change', { bubbles: true }));
-    };
-
-    const position = () => {
-        const r = anchor.getBoundingClientRect();
-        const vw = window.innerWidth;
-        const vh = window.innerHeight;
-        const width = Math.min(380, vw - 16);
-        el.style.width = width + 'px';
-        let left = r.right - width;
-        left = Math.max(8, Math.min(left, vw - width - 8));
-        el.style.left = left + 'px';
-        const h = el.offsetHeight;
-        let top = r.bottom + 4;
-        if (top + h > vh - 8 && r.top - 4 - h > 8) top = r.top - 4 - h;
-        top = Math.max(8, Math.min(top, vh - h - 8));
-        el.style.top = top + 'px';
-    };
-
-    list.addEventListener('pointerdown', (e) => e.preventDefault()); // keep focus in the input
-    list.addEventListener('click', (e) => {
-        const item = e.target.closest('.stps-pop-item');
-        if (item) choose(visible[Number(item.dataset.idx)]);
-    });
-    input.addEventListener('input', () => { active = 0; render(); position(); });
-    input.addEventListener('keydown', (e) => {
-        if (e.key === 'ArrowDown') { e.preventDefault(); active = Math.min(active + 1, visible.length - 1); render(); scrollActive(); }
-        else if (e.key === 'ArrowUp') { e.preventDefault(); active = Math.max(active - 1, 0); render(); scrollActive(); }
-        else if (e.key === 'Enter') { e.preventDefault(); choose(visible[active]); }
-        else if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); closePresetPicker(); anchor.focus?.(); }
-    });
-
-    const onOutside = (e) => {
-        if (!el.contains(e.target) && e.target !== anchor) closePresetPicker();
-    };
-    let raf = 0;
-    const onScroll = (e) => {
-        if (e && e.target && el.contains(e.target)) return;
-        if (!anchor.isConnected) { closePresetPicker(); return; }
-        cancelAnimationFrame(raf);
-        raf = requestAnimationFrame(position);
-    };
-    document.addEventListener('pointerdown', onOutside, true);
-    document.addEventListener('scroll', onScroll, true);
-    window.addEventListener('resize', onScroll);
-
-    presetPop = { el, select, onOutside, onScroll };
-
-    active = Math.max(0, options.findIndex((o) => o.i === select.selectedIndex));
-    render();
-    position();
-    scrollActive();
-    input.focus({ preventScroll: true });
+    } catch { /* ignore */ }
+    return 'chat';
 }
 
-/* ------------------------------------------------------------------ */
-/* 2. Prompt Manager filter                                             */
-/* ------------------------------------------------------------------ */
+function safeFilename(name) {
+    return String(name).replace(/[\\/:*?"<>|]+/g, '_').trim() || 'chat';
+}
 
-let promptFilterValue = '';
+function defaultFilename() {
+    const d = new Date();
+    const pad = n => String(n).padStart(2, '0');
+    const stamp = `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}_${pad(d.getHours())}-${pad(d.getMinutes())}`;
+    return `${safeFilename(getChatTitle())}_${stamp}`;
+}
 
-function ensurePromptFilter() {
-    const s = settings();
-    const list = document.getElementById('completion_prompt_manager_list');
-    let box = document.getElementById('stps_prompt_filter');
+// ─── "Remove text between tags" rules ───────────────────────────────
+// Each enabled rule removes its start tag, its end tag and everything
+// between them, in every exported message. Tags are matched as plain
+// text (not regex) and capitals are ignored, so [plan] also matches [PLAN].
+// A start tag with no end tag after it is left alone, so a missing
+// closing tag can't wipe out the rest of a message.
 
-    if (!s.promptFilter) {
-        if (box) box.remove();
-        document.querySelectorAll('.stps-pm-hidden').forEach((el) => el.classList.remove('stps-pm-hidden'));
-        return;
+function escapeRegex(str) {
+    return String(str).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+function getActiveRules(settings) {
+    return (settings.excludeRules || []).filter(r => r && r.enabled && r.start && r.end);
+}
+
+function applyExcludeRules(text, settings) {
+    let out = String(text ?? '');
+    const rules = getActiveRules(settings);
+    if (!rules.length) return out;
+    for (const rule of rules) {
+        const re = new RegExp(`${escapeRegex(rule.start)}[\\s\\S]*?${escapeRegex(rule.end)}`, 'gi');
+        out = out.replace(re, '');
     }
-    if (!list) return;
+    // Tidy up the gaps left behind.
+    return out
+        .replace(/[ \t]+\n/g, '\n')
+        .replace(/\n{3,}/g, '\n\n')
+        .replace(/[ \t]{2,}/g, ' ')
+        .trim();
+}
 
-    if (!box || box.nextElementSibling !== list) {
-        if (box) box.remove();
-        box = document.createElement('div');
-        box.id = 'stps_prompt_filter';
-        box.className = 'stps-filter-box';
-        box.innerHTML = `
-            <i class="fa-solid fa-filter"></i>
-            <input class="text_pole stps-input" type="search" autocomplete="off" spellcheck="false" placeholder="Filter prompts (name or content)…">
-            <span class="stps-filter-count"></span>`;
-        const input = box.querySelector('input');
-        input.value = promptFilterValue;
-        input.addEventListener('input', () => { promptFilterValue = input.value; applyPromptFilter(); });
-        input.addEventListener('keydown', (e) => {
-            if (e.key === 'Escape' && input.value) { e.stopPropagation(); input.value = ''; promptFilterValue = ''; applyPromptFilter(); }
-        });
-        list.before(box);
+// Suggest a closing tag from an opening one: [plan] → [/plan], <think> → </think>, {x} → {/x}
+function suggestEndTag(start) {
+    const s = String(start || '').trim();
+    const m = s.match(/^([[<{(])\s*([^\]>})\s/]+)([^\]>})]*)([\]>})])$/);
+    if (!m) return '';
+    return `${m[1]}/${m[2]}${m[4]}`;
+}
+
+// The message body exactly as it will appear in the file.
+function getExportBody(msg, settings) {
+    const cleaned = applyExcludeRules(msg?.mes, settings);
+    return settings.stripHtml ? stripHtml(cleaned) : cleaned;
+}
+
+function formatMessage(msg, index, settings) {
+    let body = getExportBody(msg, settings);
+    const prefixParts = [];
+    if (settings.includeNumbers) prefixParts.push(`#${index}`);
+    if (settings.includeTimestamps && msg.send_date) prefixParts.push(`[${msg.send_date}]`);
+    let header = prefixParts.join(' ');
+
+    if (settings.includeNames) {
+        const name = msg.name || (msg.is_user ? 'User' : 'Character');
+        return header ? `${header} ${name}: ${body}` : `${name}: ${body}`;
     }
-    applyPromptFilter();
+    return header ? `${header}\n${body}` : body;
 }
 
-function applyPromptFilter() {
-    const list = document.getElementById('completion_prompt_manager_list');
-    const box = document.getElementById('stps_prompt_filter');
-    if (!list || !box) return;
-    const s = settings();
-    const ts = terms(promptFilterValue);
-    let contentMap = new Map();
-    if (s.promptContent) {
-        try {
-            const prompts = getCtx().chatCompletionSettings?.prompts;
-            if (Array.isArray(prompts)) contentMap = new Map(prompts.map((p) => [p.identifier, `${p.name || ''}\n${p.content || ''}`]));
-        } catch { /* ignore */ }
-    }
-    let total = 0;
-    let shown = 0;
-    list.querySelectorAll('li[data-pm-identifier]').forEach((li) => {
-        total++;
-        const id = li.getAttribute('data-pm-identifier') || '';
-        const nameEl = li.querySelector('.completion_prompt_manager_prompt_name');
-        const name = (nameEl ? nameEl.textContent : li.textContent) || '';
-        const hay = `${name} ${id} ${contentMap.get(id) || ''}`.toLowerCase();
-        const ok = !ts.length || ts.every((t) => hay.includes(t));
-        li.classList.toggle('stps-pm-hidden', !ok);
-        if (ok) shown++;
-    });
-    const countEl = box.querySelector('.stps-filter-count');
-    const txt = ts.length ? `${shown}/${total}` : '';
-    // Only write when it changes, so the MutationObserver does not loop.
-    if (countEl && countEl.textContent !== txt) countEl.textContent = txt;
+function buildText(indices, settings) {
+    const { chat } = ctx();
+    const sep = settings.separator === 'line'
+        ? '\n\n----------\n\n'
+        : settings.separator === 'none' ? '\n' : '\n\n';
+    const header = settings.includeScSummary ? buildSummaryceptionBlock() : '';
+    // Messages that are empty after the tag rules are applied are left out.
+    const kept = indices.filter(i => getExportBody(chat[i], settings).trim() !== '');
+    return header + kept.map(i => formatMessage(chat[i], i, settings)).join(sep) + '\n';
 }
 
-function watchPromptManager() {
-    const root = document.getElementById('completion_prompt_manager');
-    if (!root || root._stpsObserver) return;
-    const obs = new MutationObserver(debounce(ensurePromptFilter, 60));
-    obs.observe(root, { childList: true, subtree: true });
-    root._stpsObserver = obs;
+function downloadText(text, filename) {
+    const blob = new Blob([text], { type: 'text/plain;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = filename.endsWith('.txt') ? filename : `${filename}.txt`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
-/* ------------------------------------------------------------------ */
-/* 3. AI Response Configuration (left panel) settings filter           */
-/* ------------------------------------------------------------------ */
+function buildPickerElement(settings) {
+    const { chat } = ctx();
+    const root = document.createElement('div');
+    root.className = 'sce-root';
 
-let settingsFilterValue = '';
+    const switchRow = (key, label, desc, extraClass = '') => `
+        <label class="sce-switch-row ${extraClass}">
+            <span class="sce-switch-text">
+                <span class="sce-switch-label">${label}</span>
+                ${desc ? `<span class="sce-switch-desc">${desc}</span>` : ''}
+            </span>
+            <input type="checkbox" class="sce-opt sce-switch" data-key="${key}">
+        </label>`;
 
-function ensureSettingsFilter() {
-    const s = settings();
-    const panel = document.getElementById('left-nav-panel');
-    let box = document.getElementById('stps_settings_filter');
-    if (!s.settingsFilter) {
-        if (box) { settingsFilterValue = ''; applySettingsFilter(); box.remove(); }
-        return;
-    }
-    if (!panel || box) return;
-    const host = panel.querySelector('.scrollableInner') || panel;
-    box = document.createElement('div');
-    box.id = 'stps_settings_filter';
-    box.className = 'stps-filter-box';
-    box.innerHTML = `
-        <i class="fa-solid fa-magnifying-glass"></i>
-        <input class="text_pole stps-input" type="search" autocomplete="off" spellcheck="false" placeholder="Find a setting (e.g. temperature, top p, context)…">
-        <span class="stps-filter-count"></span>`;
-    const input = box.querySelector('input');
-    const run = debounce(() => { settingsFilterValue = input.value; applySettingsFilter(); }, 120);
-    input.addEventListener('input', run);
-    input.addEventListener('keydown', (e) => {
-        if (e.key === 'Escape' && input.value) { e.stopPropagation(); input.value = ''; run.cancel(); settingsFilterValue = ''; applySettingsFilter(); }
-    });
-    host.prepend(box);
-}
+    root.innerHTML = `
+        <header class="sce-header">
+            <div class="sce-header-icon"><i class="fa-solid fa-file-export"></i></div>
+            <div class="sce-header-text">
+                <div class="sce-title">Export Chat</div>
+                <div class="sce-subtitle">${escapeHtml(getChatTitle())} · ${chat.length} messages</div>
+            </div>
+            <div class="sce-counter" aria-live="polite">
+                <span class="sce-counter-num">0</span><span class="sce-counter-total">/${chat.length}</span>
+            </div>
+        </header>
 
-function applySettingsFilter() {
-    const panel = document.getElementById('left-nav-panel');
-    if (!panel) return;
-    panel.querySelectorAll('.stps-sf-hidden').forEach((el) => el.classList.remove('stps-sf-hidden'));
-    panel.querySelectorAll('.stps-force-open').forEach((el) => el.classList.remove('stps-force-open'));
-    const countEl = document.querySelector('#stps_settings_filter .stps-filter-count');
-    const ts = terms(settingsFilterValue);
-    if (!ts.length) { if (countEl) countEl.textContent = ''; return; }
+        <div class="sce-progress"><div class="sce-progress-bar"></div></div>
 
-    const blocks = Array.from(panel.querySelectorAll('.range-block')).filter((b) => !b.closest('#stps_settings_filter'));
-    const titleOf = (b) => {
-        let t = b.getAttribute('title') || '';
-        b.querySelectorAll('.range-block-title').forEach((el) => {
-            if (el.closest('.range-block') === b) t += ' ' + (el.textContent || '') + ' ' + (el.getAttribute('title') || '');
-        });
-        return t.toLowerCase();
-    };
-    const matched = blocks.filter((b) => {
-        const t = titleOf(b);
-        return ts.every((x) => t.includes(x));
-    });
-    const keep = new Set();
-    for (const m of matched) {
-        keep.add(m);
-        m.querySelectorAll('.range-block').forEach((d) => keep.add(d));
-        let p = m.parentElement && m.parentElement.closest('.range-block');
-        while (p && panel.contains(p)) { keep.add(p); p = p.parentElement && p.parentElement.closest('.range-block'); }
-        let d = m.closest('.inline-drawer-content');
-        while (d && panel.contains(d)) { d.classList.add('stps-force-open'); d = d.parentElement && d.parentElement.closest('.inline-drawer-content'); }
-    }
-    for (const b of blocks) if (!keep.has(b)) b.classList.add('stps-sf-hidden');
-    const visibleCount = matched.filter((m) => m.offsetParent !== null).length;
-    if (countEl) countEl.textContent = visibleCount ? String(visibleCount) : 'none';
-}
+        <section class="sce-controls">
+            <div class="sce-search-wrap">
+                <i class="fa-solid fa-magnifying-glass sce-search-icon"></i>
+                <input type="search" class="sce-input sce-search" placeholder="Search messages or names" autocomplete="off">
+            </div>
 
-/* ------------------------------------------------------------------ */
-/* 4. Chat search panel                                                */
-/* ------------------------------------------------------------------ */
+            <div class="sce-segment" role="group" aria-label="Selection">
+                <button type="button" class="sce-seg-btn sce-all"><i class="fa-solid fa-check-double"></i><span>All</span></button>
+                <button type="button" class="sce-seg-btn sce-none"><i class="fa-regular fa-square"></i><span>None</span></button>
+                <button type="button" class="sce-seg-btn sce-invert"><i class="fa-solid fa-right-left"></i><span>Invert</span></button>
+                <button type="button" class="sce-seg-btn sce-range-mode" aria-pressed="false" title="Tap two messages to select everything between them">
+                    <i class="fa-solid fa-arrows-up-down"></i><span class="sce-range-label">Range</span>
+                </button>
+                <button type="button" class="sce-seg-btn sce-order" title="Switch between oldest first and newest first">
+                    <i class="fa-solid fa-arrow-down-1-9 sce-order-icon"></i><span class="sce-order-label">Oldest</span>
+                </button>
+            </div>
 
-const state = {
-    panel: null,
-    results: [],
-    current: -1,
-    searchToken: 0,
-    lastChatKey: null,
-    fileCache: new Map(),
-};
+            <div class="sce-chips" role="group" aria-label="Quick filters">
+                <button type="button" class="sce-chip sce-user"><i class="fa-solid fa-user"></i> Only user</button>
+                <button type="button" class="sce-chip sce-char"><i class="fa-solid fa-robot"></i> Only character</button>
+                <button type="button" class="sce-chip sce-sc-only" title="Select only messages Summaryception has summarized"><i class="fa-solid fa-layer-group"></i> Only summarized</button>
+                <button type="button" class="sce-chip sce-sc-skip" title="Deselect messages Summaryception has summarized"><i class="fa-solid fa-minus"></i> Skip summarized</button>
+                <button type="button" class="sce-chip sce-hidden-skip" title="Deselect messages you hid yourself"><i class="fa-solid fa-eye-slash"></i> Skip my hidden</button>
+            </div>
 
-function currentChatKey() {
-    try {
-        const ctx = getCtx();
-        const id = typeof ctx.getCurrentChatId === 'function' ? ctx.getCurrentChatId() : ctx.chatId;
-        return id ? `${ctx.groupId ? 'g' : 'c'}:${ctx.groupId || ctx.characters?.[ctx.characterId]?.avatar || ''}:${id}` : null;
-    } catch { return null; }
-}
+            <div class="sce-range-status" role="status"></div>
+        </section>
 
-function buildPanel() {
-    if (state.panel) return state.panel;
-    const s = settings();
-    const el = document.createElement('div');
-    el.id = 'stps_panel';
-    el.className = 'stps-panel';
-    el.hidden = true;
-    el.innerHTML = `
-        <div class="stps-row">
-            <i class="fa-solid fa-magnifying-glass stps-dim"></i>
-            <input id="stps_query" class="text_pole stps-input" type="search" autocomplete="off" spellcheck="false" placeholder="Search messages…">
-            <span id="stps_count" class="stps-count"></span>
-            <div id="stps_prev" class="menu_button menu_button_icon fa-solid fa-chevron-up" title="Previous result (Shift+Enter)"></div>
-            <div id="stps_next" class="menu_button menu_button_icon fa-solid fa-chevron-down" title="Next result (Enter)"></div>
-            <div id="stps_toggle_opts" class="menu_button menu_button_icon fa-solid fa-sliders" title="Search options"></div>
-            <div id="stps_close" class="menu_button menu_button_icon fa-solid fa-xmark" title="Close (Esc)"></div>
-        </div>
-        <div id="stps_opts" class="stps-opts" hidden>
-            <label class="stps-scope">Search in
-                <select id="stps_scope" class="text_pole">
-                    <option value="current">This chat</option>
-                    <option value="all">All chats with this character / group</option>
-                </select>
+        <div class="sce-list" role="list"></div>
+        <div class="sce-empty">No messages match your search.</div>
+
+        <details class="sce-panel">
+            <summary><i class="fa-solid fa-hashtag"></i><span>Select by message number</span><i class="fa-solid fa-chevron-down sce-chevron"></i></summary>
+            <div class="sce-panel-body">
+                <div class="sce-number-range">
+                    <label class="sce-field"><span>From</span><input type="number" inputmode="numeric" class="sce-input sce-from" min="0" value="0"></label>
+                    <label class="sce-field"><span>To</span><input type="number" inputmode="numeric" class="sce-input sce-to" min="0" value="${Math.max(chat.length - 1, 0)}"></label>
+                </div>
+                <div class="sce-btn-row">
+                    <button type="button" class="sce-btn sce-range-add"><i class="fa-solid fa-plus"></i> Add to selection</button>
+                    <button type="button" class="sce-btn sce-range-only"><i class="fa-solid fa-crosshairs"></i> Select only these</button>
+                </div>
+            </div>
+        </details>
+
+        <details class="sce-panel">
+            <summary><i class="fa-solid fa-sliders"></i><span>Export options</span><i class="fa-solid fa-chevron-down sce-chevron"></i></summary>
+            <div class="sce-panel-body">
+                ${switchRow('includeNames', 'Speaker names', 'Start each message with who said it')}
+                ${switchRow('includeTimestamps', 'Timestamps', 'Add the date and time each message was sent')}
+                ${switchRow('includeNumbers', 'Message numbers', 'Add #12 style numbers')}
+                ${switchRow('stripHtml', 'Strip HTML', 'Remove formatting tags, keep the text')}
+                ${switchRow('hideSystem', 'Hide system notices', 'Leave out SillyTavern’s own help and error messages')}
+                ${switchRow('includeScSummary', 'Summaryception summary', 'Put the story summary at the top of the file', 'sce-sc-summary-opt')}
+                <label class="sce-field sce-field-inline">
+                    <span>Between messages</span>
+                    <select class="sce-input sce-sep">
+                        <option value="blank">Blank line</option>
+                        <option value="line">Divider line</option>
+                        <option value="none">Nothing</option>
+                    </select>
+                </label>
+            </div>
+        </details>
+
+        <details class="sce-panel sce-rules-panel">
+            <summary><i class="fa-solid fa-scissors"></i><span>Remove text between tags</span><span class="sce-rules-count"></span><i class="fa-solid fa-chevron-down sce-chevron"></i></summary>
+            <div class="sce-panel-body">
+                <p class="sce-rules-help">Everything from the start tag to the end tag, tags included, is cut out of every message in the file. Your tags are saved for next time, and every rule that’s on is used together.</p>
+                <div class="sce-rules-list"></div>
+                <div class="sce-rule-form">
+                    <div class="sce-rule-fields">
+                        <label class="sce-field"><span>Start tag</span><input type="text" class="sce-input sce-rule-start" placeholder="[plan]" autocomplete="off" autocapitalize="off" spellcheck="false"></label>
+                        <label class="sce-field"><span>End tag</span><input type="text" class="sce-input sce-rule-end" placeholder="[/plan]" autocomplete="off" autocapitalize="off" spellcheck="false"></label>
+                    </div>
+                    <button type="button" class="sce-btn sce-rule-add"><i class="fa-solid fa-plus"></i> Add rule</button>
+                </div>
+                <div class="sce-rules-impact"></div>
+            </div>
+        </details>
+
+        <details class="sce-panel sce-preview-panel">
+            <summary><i class="fa-regular fa-eye"></i><span>Preview file</span><i class="fa-solid fa-chevron-down sce-chevron"></i></summary>
+            <div class="sce-panel-body">
+                <pre class="sce-preview-text"></pre>
+            </div>
+        </details>
+
+        <footer class="sce-footer">
+            <label class="sce-field sce-filename-field">
+                <span>File name</span>
+                <div class="sce-filename-wrap">
+                    <input type="text" class="sce-input sce-filename" value="${escapeHtml(defaultFilename())}" autocomplete="off" spellcheck="false">
+                    <span class="sce-ext">.txt</span>
+                </div>
             </label>
-            <div class="stps-checks">
-                <label class="checkbox_label"><input type="checkbox" data-opt="caseSensitive">Match case</label>
-                <label class="checkbox_label"><input type="checkbox" data-opt="wholeWord">Whole word</label>
-                <label class="checkbox_label"><input type="checkbox" data-opt="useRegex">Regex</label>
-                <label class="checkbox_label"><input type="checkbox" data-opt="newestFirst">Newest first</label>
-                <label class="checkbox_label"><input type="checkbox" data-opt="includeUser">User messages</label>
-                <label class="checkbox_label"><input type="checkbox" data-opt="includeChar">Character messages</label>
-                <label class="checkbox_label"><input type="checkbox" data-opt="includeSystem">System / hidden</label>
-                <label class="checkbox_label"><input type="checkbox" data-opt="includeSwipes">Other swipes</label>
-            </div>
-        </div>
-        <div id="stps_status" class="stps-status"></div>
-        <div id="stps_results" class="stps-results"></div>`;
-    document.body.appendChild(el);
-    state.panel = el;
+            <button type="button" class="sce-btn sce-copy" title="Copy the selected messages to the clipboard"><i class="fa-regular fa-copy"></i> Copy text</button>
+        </footer>
+    `;
 
-    const q = el.querySelector('#stps_query');
-    q.value = s.lastQuery || '';
-
-    const runSoon = debounce(() => runSearch(), 250);
-    q.addEventListener('input', () => {
-        settings().lastQuery = q.value;
-        saveSettings();
-        runSoon();
+    const list = root.querySelector('.sce-list');
+    const selected = new Set();
+    chat.forEach((msg, i) => {
+        if (!isSystemMessage(msg)) selected.add(i);
     });
-    q.addEventListener('keydown', async (e) => {
-        if (e.key === 'Enter') {
-            e.preventDefault();
-            if (runSoon.pending()) { runSoon.cancel(); await runSearch(); }
-            step(e.shiftKey ? -1 : 1);
-        } else if (e.key === 'Escape') {
-            e.preventDefault();
-            closePanel();
+
+    let lastClicked = null;
+
+    function visibleRows() {
+        return [...list.querySelectorAll('.sce-row')].filter(r => r.style.display !== 'none');
+    }
+
+    // Indices in display/export order (oldest first, or newest first).
+    function orderedIndices() {
+        const idx = chat.map((_, i) => i);
+        return settings.newestFirst ? idx.reverse() : idx;
+    }
+
+    function renderList() {
+        list.innerHTML = '';
+        orderedIndices().forEach((i) => {
+            const msg = chat[i];
+            if (settings.hideSystem && isSystemMessage(msg)) return;
+            const row = document.createElement('label');
+            row.className = 'sce-row' + (msg.is_user ? ' sce-is-user' : ' sce-is-char')
+                + (isSystemMessage(msg) ? ' sce-is-system' : '')
+                + (isSummaryceptionGhost(msg) ? ' sce-is-ghost' : '')
+                + (isUserHidden(msg) ? ' sce-is-hidden' : '');
+            row.dataset.index = String(i);
+            row.setAttribute('role', 'listitem');
+            // Preview shows the text as it will be exported (tag rules applied).
+            const cleanedFull = stripHtml(applyExcludeRules(msg.mes, settings));
+            const preview = cleanedFull.replace(/\s+/g, ' ').slice(0, 260);
+            const allRemoved = !cleanedFull.trim() && String(msg.mes ?? '').trim() !== '';
+            const name = msg.name || (msg.is_user ? 'User' : 'Character');
+            let badge = '';
+            if (isSummaryceptionGhost(msg)) badge = '<span class="sce-badge sce-badge-ghost" title="Hidden from the AI by Summaryception. Still exported normally.">Summarized</span>';
+            else if (isUserHidden(msg)) badge = '<span class="sce-badge sce-badge-hidden" title="You hid this message. Still exported normally.">Hidden</span>';
+            else if (isSystemMessage(msg)) badge = '<span class="sce-badge">System</span>';
+            row.innerHTML = `
+                <input type="checkbox" class="sce-check" aria-label="Include message ${i}" ${selected.has(i) ? 'checked' : ''}>
+                <span class="sce-avatar" aria-hidden="true">${escapeHtml(name.trim().charAt(0).toUpperCase() || '?')}</span>
+                <span class="sce-body">
+                    <span class="sce-meta">
+                        <span class="sce-name">${escapeHtml(name)}</span>
+                        ${badge}
+                        <span class="sce-num">#${i}</span>
+                    </span>
+                    <span class="sce-preview">${allRemoved
+                        ? '<em>(everything in this message is removed by your tag rules, so it will be skipped)</em>'
+                        : (escapeHtml(preview) || '<em>(empty message)</em>') + (cleanedFull.length > 260 ? '…' : '')}</span>
+                </span>`;
+            row.classList.toggle('sce-selected', selected.has(i));
+            list.appendChild(row);
+        });
+        applySearch();
+        updateCount();
+    }
+
+    function syncChecks() {
+        list.querySelectorAll('.sce-row').forEach(row => {
+            const on = selected.has(Number(row.dataset.index));
+            row.querySelector('.sce-check').checked = on;
+            row.classList.toggle('sce-selected', on);
+        });
+        updateCount();
+    }
+
+    let rulesReady = false; // set once the tag-rules panel is built
+
+    function updateCount() {
+        if (rulesReady) updateRulesImpact();
+        const effective = [...selected].filter(i => !(settings.hideSystem && isSystemMessage(chat[i])));
+        const total = chat.length || 1;
+        root.querySelector('.sce-counter-num').textContent = String(effective.length);
+        root.querySelector('.sce-progress-bar').style.width = `${Math.round((effective.length / total) * 100)}%`;
+        root.querySelector('.sce-counter').classList.toggle('sce-counter-zero', effective.length === 0);
+        const ghosts = effective.filter(i => isSummaryceptionGhost(chat[i])).length;
+        root.querySelector('.sce-counter').title = `${effective.length} of ${chat.length} messages selected`
+            + (ghosts ? `, ${ghosts} summarized by Summaryception` : '');
+        root.dispatchEvent(new CustomEvent('sce-count', { detail: effective.length }));
+        refreshPreview();
+    }
+
+    function applySearch() {
+        const q = root.querySelector('.sce-search').value.trim().toLowerCase();
+        let shown = 0;
+        list.querySelectorAll('.sce-row').forEach(row => {
+            const msg = chat[Number(row.dataset.index)];
+            const hay = `${msg.name || ''} ${msg.mes || ''}`.toLowerCase();
+            const match = !q || hay.includes(q);
+            row.style.display = match ? '' : 'none';
+            if (match) shown++;
+        });
+        root.querySelector('.sce-empty').style.display = shown ? 'none' : '';
+    }
+
+    // Live preview of the file (only built while the panel is open).
+    const previewPanel = root.querySelector('.sce-preview-panel');
+    function refreshPreview() {
+        if (!previewPanel?.open) return;
+        const indices = getSelectedIndices();
+        const pre = root.querySelector('.sce-preview-text');
+        if (!indices.length) { pre.textContent = 'Nothing selected yet.'; return; }
+        const text = buildText(indices, settings);
+        pre.textContent = text.length > 4000 ? text.slice(0, 4000) + '\n\n… (preview shortened, the full text will be in the file)' : text;
+    }
+    previewPanel.addEventListener('toggle', refreshPreview);
+
+    // ── Range mode: tap a start message, then an end message ──
+    // Whatever the first tap does (tick or untick) is applied to every
+    // message between the two taps, inclusive.
+    let rangeMode = false;
+    let rangeAnchor = null;      // index of the first tapped message
+    let rangeAnchorState = true; // tick (true) or untick (false)
+    const rangeBtn = root.querySelector('.sce-range-mode');
+    const rangeStatus = root.querySelector('.sce-range-status');
+
+    function applyRange(fromIdx, toIdx, state) {
+        const rows = visibleRows().map(r => Number(r.dataset.index));
+        const a = rows.indexOf(fromIdx);
+        const b = rows.indexOf(toIdx);
+        if (a === -1 || b === -1) return 0;
+        const [lo, hi] = a < b ? [a, b] : [b, a];
+        for (let k = lo; k <= hi; k++) {
+            state ? selected.add(rows[k]) : selected.delete(rows[k]);
         }
-    });
-    el.addEventListener('keydown', (e) => {
-        if (e.key === 'Escape' && e.target !== q) { e.preventDefault(); closePanel(); }
-    });
-
-    el.querySelector('#stps_prev').addEventListener('click', () => step(-1));
-    el.querySelector('#stps_next').addEventListener('click', () => step(1));
-    el.querySelector('#stps_close').addEventListener('click', closePanel);
-    el.querySelector('#stps_toggle_opts').addEventListener('click', () => {
-        const opts = el.querySelector('#stps_opts');
-        opts.hidden = !opts.hidden;
-    });
-
-    const scope = el.querySelector('#stps_scope');
-    scope.value = s.scope === 'all' ? 'all' : 'current';
-    scope.addEventListener('change', () => { settings().scope = scope.value; saveSettings(); runSearch(); });
-
-    el.querySelectorAll('input[data-opt]').forEach((cb) => {
-        cb.checked = !!s[cb.dataset.opt];
-        cb.addEventListener('change', () => { settings()[cb.dataset.opt] = cb.checked; saveSettings(); runSearch(); });
-    });
-
-    el.querySelector('#stps_results').addEventListener('click', (e) => {
-        const item = e.target.closest('.stps-result');
-        if (item) goTo(Number(item.dataset.idx));
-    });
-
-    return el;
-}
-
-function openPanel(query) {
-    if (!settings().chatSearch) { toast('info', 'Chat search is turned off in the extension settings.'); return; }
-    const el = buildPanel();
-    el.hidden = false;
-    const q = el.querySelector('#stps_query');
-    if (typeof query === 'string' && query.trim()) {
-        q.value = query.trim();
-        settings().lastQuery = q.value;
-        saveSettings();
-    }
-    q.focus();
-    q.select();
-    runSearch();
-}
-
-function closePanel() {
-    if (state.panel) state.panel.hidden = true;
-    clearHighlight();
-}
-
-function togglePanel() {
-    if (state.panel && !state.panel.hidden) closePanel();
-    else openPanel();
-}
-
-function setStatus(html) {
-    const st = state.panel?.querySelector('#stps_status');
-    if (st && st.innerHTML !== html) st.innerHTML = html;
-}
-
-function updateCount() {
-    const c = state.panel?.querySelector('#stps_count');
-    if (!c) return;
-    const n = state.results.length;
-    c.textContent = n ? `${state.current >= 0 ? state.current + 1 : 0}/${n}` : (state.panel.querySelector('#stps_query').value ? '0' : '');
-}
-
-async function listChatsForScope() {
-    const ctx = getCtx();
-    const headers = ctx.getRequestHeaders();
-    if (ctx.groupId) {
-        const group = (ctx.groups || []).find((g) => String(g.id) === String(ctx.groupId));
-        const ids = Array.isArray(group?.chats) ? group.chats : [];
-        return ids.map((id) => ({ type: 'group', groupId: group.id, file: String(id), key: `g:${group.id}:${id}` }));
-    }
-    const ch = ctx.characters?.[ctx.characterId];
-    if (!ch) return [];
-    const res = await fetch('/api/characters/chats', {
-        method: 'POST',
-        headers,
-        body: JSON.stringify({ avatar_url: ch.avatar, simple: true }),
-    });
-    if (!res.ok) throw new Error(`Could not list chats (HTTP ${res.status})`);
-    const data = await res.json();
-    if (!Array.isArray(data)) return [];
-    const names = [...new Set(data.map((x) => String(x?.file_name || '').replace(/\.jsonl$/i, '')).filter(Boolean))];
-    return names.map((file) => ({ type: 'char', avatar: ch.avatar, chName: ch.name, file, key: `c:${ch.avatar}:${file}` }));
-}
-
-async function loadChatFile(entry) {
-    if (state.fileCache.has(entry.key)) return state.fileCache.get(entry.key);
-    const ctx = getCtx();
-    const isGroup = entry.type === 'group';
-    const res = await fetch(isGroup ? '/api/chats/group/get' : '/api/chats/get', {
-        method: 'POST',
-        headers: ctx.getRequestHeaders(),
-        body: JSON.stringify(isGroup ? { id: entry.file } : { ch_name: entry.chName, file_name: entry.file, avatar_url: entry.avatar }),
-    });
-    if (!res.ok) throw new Error(`HTTP ${res.status}`);
-    let data = await res.json();
-    if (!Array.isArray(data)) data = [];
-    // The first line of a chat file is a metadata header without "mes"; ST drops it when loading.
-    if (data.length && data[0] && typeof data[0] === 'object' && !('mes' in data[0])) data = data.slice(1);
-    state.fileCache.set(entry.key, data);
-    return data;
-}
-
-async function runSearch() {
-    const panel = state.panel;
-    if (!panel || panel.hidden) return;
-    const token = ++state.searchToken;
-    const s = settings();
-    const query = panel.querySelector('#stps_query').value;
-    const resultsEl = panel.querySelector('#stps_results');
-
-    // Remember the selected result so a refresh (new message, chat switch) keeps it selected.
-    const prev = state.results[state.current];
-    const prevId = prev ? `${prev.ck}#${prev.mesId}` : null;
-    if (query !== state.lastSearchQuery) clearHighlight();
-    state.lastSearchQuery = query;
-    state.results = [];
-    state.current = -1;
-
-    if (!query) {
-        resultsEl.innerHTML = '';
-        setStatus('');
-        updateCount();
-        return;
+        syncChecks();
+        return hi - lo + 1;
     }
 
-    let re;
-    try {
-        re = buildMatcher(query, s);
-    } catch (e) {
-        resultsEl.innerHTML = '';
-        setStatus(`<span class="stps-error">Invalid regex: ${escapeHtml(e.message)}</span>`);
-        updateCount();
-        return;
+    function clearAnchor() {
+        rangeAnchor = null;
+        list.querySelectorAll('.sce-anchor').forEach(r => r.classList.remove('sce-anchor'));
     }
 
-    const ctx = getCtx();
-    const max = Math.max(10, Number(s.maxResults) || 300);
-    const liveKey = currentChatKey();
-    let all = [];
-    let truncated = false;
+    function updateRangeUi() {
+        rangeBtn.classList.toggle('sce-active', rangeMode);
+        rangeBtn.setAttribute('aria-pressed', String(rangeMode));
+        root.classList.toggle('sce-range-on', rangeMode);
+        if (!rangeMode) {
+            rangeStatus.innerHTML = '';
+        } else if (rangeAnchor === null) {
+            rangeStatus.innerHTML = '<i class="fa-solid fa-hand-pointer"></i><span>Range mode: tap the <b>first</b> message.</span>';
+        } else {
+            rangeStatus.innerHTML = `<i class="fa-solid fa-arrows-up-down"></i><span>From <b>#${rangeAnchor}</b>: tap the <b>last</b> message to ${rangeAnchorState ? 'select' : 'deselect'} everything between. Tap #${rangeAnchor} again to cancel.</span>`;
+        }
+    }
 
-    if (s.scope === 'all' && (ctx.groupId || ctx.characterId !== undefined)) {
-        let entries = [];
-        try {
-            setStatus('<i class="fa-solid fa-spinner fa-spin"></i> Listing chats…');
-            entries = await listChatsForScope();
-        } catch (e) {
-            if (token !== state.searchToken) return;
-            setStatus(`<span class="stps-error">${escapeHtml(e.message)}</span>`);
+    rangeBtn.addEventListener('click', () => {
+        rangeMode = !rangeMode;
+        clearAnchor();
+        updateRangeUi();
+    });
+
+    list.addEventListener('click', (e) => {
+        const check = e.target.closest('.sce-check');
+        if (!check) return;
+        const row = check.closest('.sce-row');
+        const idx = Number(row.dataset.index);
+        const state = check.checked;
+
+        if (rangeMode) {
+            if (rangeAnchor === null) {
+                // First tap: set the start of the range.
+                rangeAnchor = idx;
+                rangeAnchorState = state;
+                state ? selected.add(idx) : selected.delete(idx);
+                row.classList.add('sce-anchor');
+                row.classList.toggle('sce-selected', state);
+                updateCount();
+            } else if (rangeAnchor === idx) {
+                // Tapped the start again: cancel, restoring the box to how it
+                // was before the first tap.
+                rangeAnchorState ? selected.delete(idx) : selected.add(idx);
+                syncChecks();
+                clearAnchor();
+            } else {
+                // Second tap: fill in everything between.
+                const count = applyRange(rangeAnchor, idx, rangeAnchorState);
+                const lo = Math.min(rangeAnchor, idx), hi = Math.max(rangeAnchor, idx);
+                toastr.info(`${rangeAnchorState ? 'Ticked' : 'Unticked'} ${count} messages (#${lo}–#${hi}).`);
+                clearAnchor();
+            }
+            updateRangeUi();
+            lastClicked = idx;
             return;
         }
-        if (token !== state.searchToken) return;
-        if (liveKey && !entries.some((e) => e.key === liveKey)) {
-            entries.unshift({ key: liveKey, live: true, file: ctx.getCurrentChatId?.() || 'Current chat' });
-        }
-        let done = 0;
-        let failed = 0;
-        const perChat = new Map();
-        const queue = entries.slice();
-        const worker = async () => {
-            while (queue.length) {
-                const entry = queue.shift();
-                try {
-                    const msgs = entry.key === liveKey ? ctx.chat : await loadChatFile(entry);
-                    perChat.set(entry.key, searchMessages(msgs, re, s).map((r) => ({ ...r, chat: entry, live: entry.key === liveKey, ck: entry.key })));
-                } catch (e) {
-                    failed++;
-                    console.warn(LOG, 'could not read chat', entry.file, e);
-                }
-                done++;
-                if (token === state.searchToken && done % 3 === 0) {
-                    setStatus(`<i class="fa-solid fa-spinner fa-spin"></i> Searching ${done}/${entries.length} chats…`);
-                }
-            }
-        };
-        await Promise.all(Array.from({ length: Math.min(4, entries.length || 1) }, worker));
-        if (token !== state.searchToken) return;
 
-        // Current chat first, then the others in the order the server listed them (newest file name last → reverse).
-        const order = entries.map((e) => e.key);
-        const sortedKeys = [liveKey, ...order.filter((k) => k !== liveKey).reverse()].filter((k) => perChat.has(k));
-        for (const k of sortedKeys) {
-            let list = perChat.get(k);
-            if (s.newestFirst) list = list.slice().reverse();
-            all.push(...list);
+        if (e.shiftKey && lastClicked !== null) {
+            applyRange(lastClicked, idx, state);
+        } else {
+            state ? selected.add(idx) : selected.delete(idx);
+            row.classList.toggle('sce-selected', state);
+            updateCount();
         }
-        const chatsWithHits = sortedKeys.filter((k) => perChat.get(k).length).length;
-        if (all.length > max) { all = all.slice(0, max); truncated = true; }
-        setStatus(`${all.length}${truncated ? '+' : ''} result${all.length === 1 ? '' : 's'} in ${chatsWithHits} of ${entries.length} chat${entries.length === 1 ? '' : 's'}${failed ? ` · <span class="stps-error">${failed} could not be read</span>` : ''}`);
-    } else {
-        all = searchMessages(ctx.chat, re, s).map((r) => ({ ...r, live: true, chat: null, ck: liveKey }));
-        if (s.newestFirst) all.reverse();
-        if (all.length > max) { all = all.slice(0, max); truncated = true; }
-        const total = all.reduce((n, r) => n + r.count, 0);
-        setStatus(all.length ? `${total} match${total === 1 ? '' : 'es'} in ${all.length}${truncated ? '+' : ''} message${all.length === 1 ? '' : 's'}` : 'No matches in this chat');
-    }
-
-    state.results = all;
-    if (prevId) state.current = all.findIndex((r) => `${r.ck}#${r.mesId}` === prevId);
-    renderResults();
-    updateCount();
-}
-
-function renderResults() {
-    const resultsEl = state.panel.querySelector('#stps_results');
-    const multi = state.results.some((r) => r.chat);
-    let lastChat = null;
-    const html = [];
-    state.results.forEach((r, idx) => {
-        if (multi) {
-            const key = r.live ? '__live__' : r.chat?.key;
-            if (key !== lastChat) {
-                lastChat = key;
-                const label = r.live ? `${escapeHtml(r.chat?.file || 'Current chat')} <span class="stps-tag">current</span>` : escapeHtml(r.chat?.file || '');
-                html.push(`<div class="stps-chat-head"><i class="fa-solid fa-comments"></i> ${label}</div>`);
-            }
-        }
-        const role = r.isSystem ? '<span class="stps-badge sys">hidden/system</span>' : (r.isUser ? '<span class="stps-badge user">user</span>' : '<span class="stps-badge char">char</span>');
-        html.push(`
-            <div class="stps-result${idx === state.current ? ' active' : ''}" data-idx="${idx}" tabindex="0">
-                <div class="stps-meta">
-                    ${role}
-                    <b class="stps-name">${escapeHtml(r.name)}</b>
-                    <span class="stps-id">#${r.mesId}</span>
-                    ${r.swipe !== null ? `<span class="stps-tag">swipe ${r.swipe + 1}</span>` : ''}
-                    ${r.count > 1 ? `<span class="stps-tag">×${r.count}</span>` : ''}
-                    <span class="stps-date">${escapeHtml(formatDate(r.date))}</span>
-                </div>
-                <div class="stps-snippet">${r.snippet}</div>
-            </div>`);
+        lastClicked = idx;
     });
-    resultsEl.innerHTML = html.join('');
-}
 
-function markActive() {
-    const resultsEl = state.panel?.querySelector('#stps_results');
-    if (!resultsEl) return;
-    resultsEl.querySelectorAll('.stps-result.active').forEach((x) => x.classList.remove('active'));
-    const item = resultsEl.querySelector(`.stps-result[data-idx="${state.current}"]`);
-    if (item) {
-        item.classList.add('active');
-        item.scrollIntoView({ block: 'nearest' });
-    }
-    updateCount();
-}
+    // Bulk actions apply only to rows currently visible (respecting search filter).
+    const visibleIdx = () => visibleRows().map(r => Number(r.dataset.index));
+    root.querySelector('.sce-all').addEventListener('click', () => { visibleIdx().forEach(i => selected.add(i)); syncChecks(); });
+    root.querySelector('.sce-none').addEventListener('click', () => { visibleIdx().forEach(i => selected.delete(i)); syncChecks(); });
+    root.querySelector('.sce-invert').addEventListener('click', () => {
+        visibleIdx().forEach(i => selected.has(i) ? selected.delete(i) : selected.add(i));
+        syncChecks();
+    });
+    root.querySelector('.sce-user').addEventListener('click', () => {
+        visibleIdx().forEach(i => chat[i].is_user ? selected.add(i) : selected.delete(i));
+        syncChecks();
+    });
+    root.querySelector('.sce-char').addEventListener('click', () => {
+        visibleIdx().forEach(i => !chat[i].is_user ? selected.add(i) : selected.delete(i));
+        syncChecks();
+    });
 
-function step(dir) {
-    const n = state.results.length;
-    if (!n) return;
-    const next = state.current < 0 ? (dir > 0 ? 0 : n - 1) : (state.current + dir + n) % n;
-    goTo(next);
-}
+    const readRange = () => {
+        let from = Number(root.querySelector('.sce-from').value);
+        let to = Number(root.querySelector('.sce-to').value);
+        if (Number.isNaN(from)) from = 0;
+        if (Number.isNaN(to)) to = chat.length - 1;
+        if (from > to) [from, to] = [to, from];
+        return [Math.max(0, from), Math.min(chat.length - 1, to)];
+    };
+    root.querySelector('.sce-range-add').addEventListener('click', () => {
+        const [from, to] = readRange();
+        for (let i = from; i <= to; i++) selected.add(i);
+        syncChecks();
+    });
+    root.querySelector('.sce-range-only').addEventListener('click', () => {
+        const [from, to] = readRange();
+        selected.clear();
+        for (let i = from; i <= to; i++) selected.add(i);
+        syncChecks();
+    });
 
-async function goTo(idx) {
-    const r = state.results[idx];
-    if (!r) return;
-    state.current = idx;
-    markActive();
+    root.querySelector('.sce-sc-only').addEventListener('click', () => {
+        visibleIdx().forEach(i => isSummaryceptionGhost(chat[i]) ? selected.add(i) : selected.delete(i));
+        syncChecks();
+    });
+    root.querySelector('.sce-sc-skip').addEventListener('click', () => {
+        visibleIdx().forEach(i => { if (isSummaryceptionGhost(chat[i])) selected.delete(i); });
+        syncChecks();
+    });
+    root.querySelector('.sce-hidden-skip').addEventListener('click', () => {
+        visibleIdx().forEach(i => { if (isUserHidden(chat[i])) selected.delete(i); });
+        syncChecks();
+    });
 
-    if (!r.live && r.chat) {
-        try {
-            setStatus(`<i class="fa-solid fa-spinner fa-spin"></i> Opening ${escapeHtml(r.chat.file)}…`);
-            const ctx = getCtx();
-            state.suppressRerun = true;
-            if (r.chat.type === 'group') await ctx.openGroupChat(r.chat.groupId, r.chat.file);
-            else await ctx.openCharacterChat(r.chat.file);
-            await sleep(250);
-        } catch (e) {
-            state.suppressRerun = false;
-            setStatus(`<span class="stps-error">Could not open that chat: ${escapeHtml(e.message || e)}</span>`);
-            return;
-        }
-        state.suppressRerun = false;
-        // Re-run so the opened chat becomes the live one; runSearch keeps this result selected.
-        await runSearch();
-        markActive();
-    }
+    // Only show Summaryception controls when this chat actually uses it.
+    const hasGhosts = chat.some(isSummaryceptionGhost);
+    const hasHidden = chat.some(isUserHidden);
+    const hasSummary = getSummaryceptionSnippets().length > 0;
+    root.querySelector('.sce-sc-only').style.display = hasGhosts ? '' : 'none';
+    root.querySelector('.sce-sc-skip').style.display = hasGhosts ? '' : 'none';
+    root.querySelector('.sce-hidden-skip').style.display = hasHidden ? '' : 'none';
+    root.querySelector('.sce-sc-summary-opt').style.display = hasSummary ? '' : 'none';
 
-    let re = null;
-    try { re = buildMatcher(state.panel.querySelector('#stps_query').value, settings()); } catch { /* ignore */ }
-    await jumpToMessage(r.mesId, re);
-}
+    root.querySelector('.sce-search').addEventListener('input', applySearch);
 
-/* ------------------------------------------------------------------ */
-/* Jumping and highlighting                                            */
-/* ------------------------------------------------------------------ */
-
-const getMesEl = (id) => document.querySelector(`#chat .mes[mesid="${id}"]`);
-
-async function ensureRendered(mesId) {
-    let el = getMesEl(mesId);
-    if (el) return el;
-    const ctx = getCtx();
-
-    // SillyTavern 1.13+ has /chat-jump, which loads older messages as needed.
-    const hasChatJump = !!ctx.SlashCommandParser?.commands?.['chat-jump'];
-    if (hasChatJump && typeof ctx.executeSlashCommandsWithOptions === 'function') {
-        try {
-            await ctx.executeSlashCommandsWithOptions(`/chat-jump ${mesId}`, { handleParserErrors: true, handleExecutionErrors: true });
-        } catch (e) { console.debug(LOG, '/chat-jump failed', e); }
-        for (let i = 0; i < 20 && !el; i++) { await sleep(50); el = getMesEl(mesId); }
-        if (el) return el;
-    }
-
-    // Fallback for older versions: press "Show more messages" until the message is rendered.
-    for (let guard = 0; guard < 500 && !el; guard++) {
-        const btn = document.getElementById('show_more_messages');
-        if (!btn) break;
-        const before = document.querySelectorAll('#chat .mes').length;
-        btn.dispatchEvent(new MouseEvent('mouseup', { bubbles: true }));
-        btn.click();
-        let waited = 0;
-        while (document.querySelectorAll('#chat .mes').length === before && waited < 60) { await sleep(50); waited++; }
-        if (document.querySelectorAll('#chat .mes').length === before) break;
-        el = getMesEl(mesId);
-    }
-    return el;
-}
-
-async function jumpToMessage(mesId, re) {
-    const ctx = getCtx();
-    if (!Array.isArray(ctx.chat) || mesId < 0 || mesId >= ctx.chat.length) {
-        toast('warning', `Message #${mesId} is not in this chat any more.`);
-        return;
-    }
-    const el = await ensureRendered(mesId);
-    if (!el) {
-        toast('warning', `Could not display message #${mesId}.`);
-        return;
-    }
-    el.scrollIntoView({ block: 'center', behavior: 'smooth' });
-    el.classList.remove('stps-flash');
-    void el.offsetWidth; // restart the animation
-    el.classList.add('stps-flash');
-    setTimeout(() => el.classList.remove('stps-flash'), 2200);
-    highlightIn(el, re);
-}
-
-function highlightIn(el, re) {
-    clearHighlight();
-    if (!re || typeof Highlight === 'undefined' || !window.CSS || !CSS.highlights) return;
-    const root = el.querySelector('.mes_text') || el;
-    const ranges = [];
-    const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
-    let node;
-    while ((node = walker.nextNode())) {
-        for (const [a, b] of findAll(node.nodeValue, re, 200)) {
-            const r = new Range();
-            r.setStart(node, a);
-            r.setEnd(node, b);
-            ranges.push(r);
-        }
-    }
-    if (ranges.length) CSS.highlights.set('stps-match', new Highlight(...ranges));
-}
-
-function clearHighlight() {
-    try { if (window.CSS && CSS.highlights) CSS.highlights.delete('stps-match'); } catch { /* ignore */ }
-}
-
-/* ------------------------------------------------------------------ */
-/* Settings panel, menu entry, hotkey, slash command, events           */
-/* ------------------------------------------------------------------ */
-
-function addSettingsUi() {
-    if (document.getElementById('stps_settings')) return;
-    const host = document.getElementById('extensions_settings2') || document.getElementById('extensions_settings');
-    if (!host) return;
-    const s = settings();
-    const wrap = document.createElement('div');
-    wrap.id = 'stps_settings';
-    wrap.className = 'stps-settings';
-    wrap.innerHTML = `
-        <div class="inline-drawer">
-            <div class="inline-drawer-toggle inline-drawer-header">
-                <b>Preset &amp; Chat Search</b>
-                <div class="inline-drawer-icon fa-solid fa-circle-chevron-down down"></div>
-            </div>
-            <div class="inline-drawer-content"><div class="stps-settings-body">
-                <label class="checkbox_label"><input type="checkbox" data-set="presetSearch">Search button next to preset dropdowns</label>
-                <label class="checkbox_label"><input type="checkbox" data-set="promptFilter">Filter box in the Prompt Manager</label>
-                <label class="checkbox_label stps-indent"><input type="checkbox" data-set="promptContent">Also match prompt contents, not just names</label>
-                <label class="checkbox_label"><input type="checkbox" data-set="settingsFilter">Setting finder at the top of the AI Response Configuration panel</label>
-                <label class="checkbox_label"><input type="checkbox" data-set="chatSearch">Chat search (wand menu and /chatsearch)</label>
-                <label class="checkbox_label stps-indent"><input type="checkbox" data-set="hotkey">Open chat search with Ctrl+Shift+F</label>
-                <div class="stps-set-row">
-                    <label for="stps_max">Max results</label>
-                    <input id="stps_max" class="text_pole" type="number" min="10" max="5000" step="10" data-num="maxResults">
-                    <label for="stps_snip">Snippet context (chars)</label>
-                    <input id="stps_snip" class="text_pole" type="number" min="10" max="400" step="10" data-num="snippetChars">
-                </div>
-                <label for="stps_extra">Extra dropdowns to make searchable (one CSS selector per line, e.g. <code>#themes</code>)</label>
-                <textarea id="stps_extra" class="text_pole" rows="3" placeholder="#themes&#10;#world_editor_select"></textarea>
-                <div class="menu_button" id="stps_open_btn"><i class="fa-solid fa-magnifying-glass"></i>&nbsp;Open chat search</div>
-            </div></div>
-        </div>`;
-    host.appendChild(wrap);
-
-    wrap.querySelectorAll('input[data-set]').forEach((cb) => {
-        cb.checked = !!s[cb.dataset.set];
-        cb.addEventListener('change', () => {
-            settings()[cb.dataset.set] = cb.checked;
+    root.querySelectorAll('.sce-opt').forEach(box => {
+        const key = box.dataset.key;
+        box.checked = Boolean(settings[key]);
+        box.addEventListener('change', () => {
+            settings[key] = box.checked;
             saveSettings();
-            refreshAll();
+            if (key === 'hideSystem') renderList(); else refreshPreview();
         });
     });
-    wrap.querySelectorAll('input[data-num]').forEach((inp) => {
-        inp.value = s[inp.dataset.num];
-        inp.addEventListener('change', () => {
-            const v = Number(inp.value);
-            if (Number.isFinite(v) && v > 0) { settings()[inp.dataset.num] = v; saveSettings(); runSearch(); }
+    // ── Tag rules panel ──
+    const rulesList = root.querySelector('.sce-rules-list');
+    const ruleStart = root.querySelector('.sce-rule-start');
+    const ruleEnd = root.querySelector('.sce-rule-end');
+    let endEditedByHand = false;
+
+    function renderRules() {
+        const rules = settings.excludeRules;
+        rulesList.innerHTML = rules.length ? '' : '<div class="sce-rules-empty">No rules yet. Add one below, for example [plan] and [/plan].</div>';
+        rules.forEach((rule) => {
+            const item = document.createElement('div');
+            item.className = 'sce-rule' + (rule.enabled ? '' : ' sce-rule-off');
+            item.dataset.id = rule.id;
+            item.innerHTML = `
+                <input type="checkbox" class="sce-switch sce-rule-toggle" ${rule.enabled ? 'checked' : ''} aria-label="Use this rule">
+                <span class="sce-rule-tags">
+                    <code>${escapeHtml(rule.start)}</code><span class="sce-rule-dots">…</span><code>${escapeHtml(rule.end)}</code>
+                </span>
+                <button type="button" class="sce-icon-btn sce-rule-delete" title="Delete this rule" aria-label="Delete rule ${escapeHtml(rule.start)}"><i class="fa-solid fa-trash-can"></i></button>`;
+            rulesList.appendChild(item);
         });
+        const active = getActiveRules(settings).length;
+        root.querySelector('.sce-rules-count').textContent = active ? `${active} on` : '';
+        updateRulesImpact();
+    }
+
+    function updateRulesImpact() {
+        const impact = root.querySelector('.sce-rules-impact');
+        if (!getActiveRules(settings).length) { impact.textContent = ''; return; }
+        let changed = 0, emptied = 0;
+        for (const i of getSelectedIndices()) {
+            const raw = String(chat[i].mes ?? '');
+            const cleaned = applyExcludeRules(raw, settings);
+            if (cleaned !== raw.trim()) changed++;
+            if (raw.trim() && !(settings.stripHtml ? stripHtml(cleaned) : cleaned).trim()) emptied++;
+        }
+        impact.textContent = changed
+            ? `Text will be removed from ${changed} selected message${changed === 1 ? '' : 's'}`
+              + (emptied ? `, and ${emptied} will be skipped because nothing is left.` : '.')
+            : 'None of the selected messages contain these tags.';
+    }
+
+    function rulesChanged() {
+        saveSettings();
+        renderRules();
+        renderList();   // list previews show the cleaned text
+    }
+
+    // Typing a start tag fills in the matching end tag, until you edit the end tag yourself.
+    ruleStart.addEventListener('input', () => {
+        if (!endEditedByHand) ruleEnd.value = suggestEndTag(ruleStart.value);
     });
-    const extra = wrap.querySelector('#stps_extra');
-    extra.value = s.extraSelectors || '';
-    extra.addEventListener('change', () => { settings().extraSelectors = extra.value; saveSettings(); ensurePresetButtons(); });
-    wrap.querySelector('#stps_open_btn').addEventListener('click', () => openPanel());
+    ruleEnd.addEventListener('input', () => { endEditedByHand = ruleEnd.value.trim() !== ''; });
+
+    function addRule() {
+        const start = ruleStart.value.trim();
+        const end = ruleEnd.value.trim();
+        if (!start || !end) { toastr.warning('Type both a start tag and an end tag.'); return; }
+        const dupe = settings.excludeRules.find(r => r.start.toLowerCase() === start.toLowerCase() && r.end.toLowerCase() === end.toLowerCase());
+        if (dupe) {
+            dupe.enabled = true;
+            toastr.info('That rule was already saved, so it has been switched on.');
+        } else {
+            settings.excludeRules.push({ id: `r${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`, start, end, enabled: true });
+            toastr.success(`Saved: ${start} … ${end}`);
+        }
+        ruleStart.value = '';
+        ruleEnd.value = '';
+        endEditedByHand = false;
+        rulesChanged();
+    }
+    root.querySelector('.sce-rule-add').addEventListener('click', addRule);
+    [ruleStart, ruleEnd].forEach(inp => inp.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter') { e.preventDefault(); e.stopPropagation(); addRule(); }
+    }));
+
+    rulesList.addEventListener('change', (e) => {
+        if (!e.target.classList.contains('sce-rule-toggle')) return;
+        const rule = settings.excludeRules.find(r => r.id === e.target.closest('.sce-rule').dataset.id);
+        if (rule) { rule.enabled = e.target.checked; rulesChanged(); }
+    });
+    rulesList.addEventListener('click', (e) => {
+        const del = e.target.closest('.sce-rule-delete');
+        if (!del) return;
+        const id = del.closest('.sce-rule').dataset.id;
+        settings.excludeRules = settings.excludeRules.filter(r => r.id !== id);
+        rulesChanged();
+    });
+
+    const sepSelect = root.querySelector('.sce-sep');
+    sepSelect.value = settings.separator;
+    sepSelect.addEventListener('change', () => { settings.separator = sepSelect.value; saveSettings(); refreshPreview(); });
+
+    const getSelectedIndices = () => [...selected]
+        .filter(i => i >= 0 && i < chat.length)
+        .filter(i => !(settings.hideSystem && isSystemMessage(chat[i])))
+        // The file is always in chat order (oldest → newest). The order
+        // button only changes how the list is shown on screen.
+        .sort((a, b) => a - b);
+
+    // ── Order button: oldest first ⇄ newest first ──
+    const orderBtn = root.querySelector('.sce-order');
+    function updateOrderUi() {
+        const newest = Boolean(settings.newestFirst);
+        orderBtn.querySelector('.sce-order-label').textContent = newest ? 'Newest' : 'Oldest';
+        orderBtn.querySelector('.sce-order-icon').className =
+            `fa-solid ${newest ? 'fa-arrow-up-9-1' : 'fa-arrow-down-1-9'} sce-order-icon`;
+        orderBtn.title = newest
+            ? 'List shows newest first. Tap for oldest first. The file is always oldest to newest.'
+            : 'List shows oldest first. Tap for newest first. The file is always oldest to newest.';
+        orderBtn.setAttribute('aria-label', newest ? 'List order: newest first' : 'List order: oldest first');
+    }
+    orderBtn.addEventListener('click', () => {
+        settings.newestFirst = !settings.newestFirst;
+        saveSettings();
+        clearAnchor();       // a half-finished range doesn't survive a re-order
+        lastClicked = null;
+        updateRangeUi();
+        renderList();
+        list.scrollTop = 0;
+        updateOrderUi();
+        toastr.info(settings.newestFirst ? 'List: newest first' : 'List: oldest first', '', { timeOut: 1500 });
+    });
+    updateOrderUi();
+
+    root.querySelector('.sce-copy').addEventListener('click', async () => {
+        const indices = getSelectedIndices();
+        if (!indices.length) { toastr.warning('No messages selected.'); return; }
+        try {
+            await navigator.clipboard.writeText(buildText(indices, settings));
+            toastr.success('Copied the selected messages.');
+        } catch {
+            toastr.error('Clipboard access was blocked by the browser.');
+        }
+    });
+
+    rulesReady = true;
+    renderRules();
+    renderList();
+
+    return {
+        element: root,
+        getSelectedIndices,
+        getFilename: () => safeFilename(root.querySelector('.sce-filename').value || defaultFilename()),
+    };
 }
 
-function addWandMenuItem() {
+async function openExportPicker() {
+    const c = ctx();
+    if (!c.chat || c.chat.length === 0) {
+        toastr.info('Open a chat first — there are no messages to export.');
+        return;
+    }
+    const settings = getSettings();
+    const picker = buildPickerElement(settings);
+
+    const popup = new c.Popup(picker.element, c.POPUP_TYPE.CONFIRM, '', {
+        wide: true,
+        large: true,
+        okButton: 'Download .txt',
+        cancelButton: 'Cancel',
+        allowVerticalScrolling: true,
+    });
+
+    // Styling hook + live count on the Download button.
+    const dlg = popup.dlg || picker.element.closest('dialog');
+    dlg?.classList.add('sce-popup');
+    const okBtn = popup.okButton || dlg?.querySelector('.popup-button-ok');
+    const setOkLabel = (n) => {
+        if (!okBtn) return;
+        okBtn.textContent = n === 1 ? 'Download 1 message' : `Download ${n} messages`;
+        okBtn.classList.toggle('disabled', n === 0);
+    };
+    picker.element.addEventListener('sce-count', e => setOkLabel(e.detail));
+    setOkLabel(picker.getSelectedIndices().length);
+
+    const result = await popup.show();
+    if (result !== c.POPUP_RESULT.AFFIRMATIVE) return;
+
+    const indices = picker.getSelectedIndices();
+    if (!indices.length) {
+        toastr.warning('No messages were selected, so nothing was downloaded.');
+        return;
+    }
+    const kept = indices.filter(i => getExportBody(c.chat[i], settings).trim() !== '').length;
+    if (!kept) {
+        toastr.warning('Every selected message was empty after your tag rules, so nothing was downloaded.');
+        return;
+    }
+    downloadText(buildText(indices, settings), picker.getFilename());
+    const skipped = indices.length - kept;
+    toastr.success(`Exported ${kept} message${kept === 1 ? '' : 's'}.`
+        + (skipped ? ` ${skipped} left out because your tag rules removed all their text.` : ''));
+}
+
+function addMenuButton() {
+    if (document.getElementById('sce_menu_button')) return;
     const menu = document.getElementById('extensionsMenu');
-    const existing = document.getElementById('stps_wand_item');
-    if (!settings().chatSearch) { if (existing) existing.remove(); return; }
-    if (!menu || existing) return;
+    if (!menu) return false;
     const item = document.createElement('div');
-    item.id = 'stps_wand_item';
+    item.id = 'sce_menu_button';
     item.className = 'list-group-item flex-container flexGap5 interactable';
     item.tabIndex = 0;
-    item.title = 'Search this chat and jump to messages';
-    item.innerHTML = '<div class="fa-solid fa-magnifying-glass extensionsMenuExtensionButton"></div><span>Search Chat</span>';
-    item.addEventListener('click', () => openPanel());
+    item.title = 'Choose messages and download them as a .txt file';
+    item.innerHTML = '<div class="fa-solid fa-file-export extensionsMenuExtensionButton"></div><span>Export selected messages</span>';
+    item.addEventListener('click', openExportPicker);
     menu.appendChild(item);
-}
-
-function onGlobalKeydown(e) {
-    // Esc closes the panel when focus is inside it or nowhere in particular (e.g. after a result re-rendered).
-    if (e.key === 'Escape' && state.panel && !state.panel.hidden) {
-        const a = document.activeElement;
-        if (!a || a === document.body || state.panel.contains(a)) { e.preventDefault(); closePanel(); return; }
-    }
-    const s = settings();
-    if (!s.chatSearch || !s.hotkey) return;
-    if ((e.ctrlKey || e.metaKey) && e.shiftKey && !e.altKey && (e.key === 'F' || e.key === 'f' || e.code === 'KeyF')) {
-        e.preventDefault();
-        togglePanel();
-    }
+    return true;
 }
 
 function registerSlashCommand() {
-    const ctx = getCtx();
-    const callback = async (_args, value) => {
-        openPanel(Array.isArray(value) ? value.join(' ') : String(value ?? ''));
-        return '';
-    };
+    const c = ctx();
     try {
-        if (ctx.SlashCommandParser?.addCommandObject && ctx.SlashCommand?.fromProps) {
-            const unnamed = [];
-            if (ctx.SlashCommandArgument?.fromProps && ctx.ARGUMENT_TYPE) {
-                unnamed.push(ctx.SlashCommandArgument.fromProps({
-                    description: 'text to search for',
-                    typeList: [ctx.ARGUMENT_TYPE.STRING],
-                    isRequired: false,
-                }));
-            }
-            ctx.SlashCommandParser.addCommandObject(ctx.SlashCommand.fromProps({
-                name: 'chatsearch',
-                aliases: ['csearch'],
-                callback,
-                returns: 'nothing',
-                unnamedArgumentList: unnamed,
-                helpString: 'Opens the chat search panel, optionally searching for the given text. Example: <code>/chatsearch dragon</code>',
+        if (c.SlashCommandParser && c.SlashCommand) {
+            c.SlashCommandParser.addCommandObject(c.SlashCommand.fromProps({
+                name: 'exportpick',
+                callback: async () => { await openExportPicker(); return ''; },
+                helpString: 'Opens a picker to choose chat messages and download them as a .txt file.',
             }));
-        } else if (typeof ctx.registerSlashCommand === 'function') {
-            ctx.registerSlashCommand('chatsearch', callback, ['csearch'], 'Opens the chat search panel.');
+        } else if (typeof c.registerSlashCommand === 'function') {
+            c.registerSlashCommand('exportpick', async () => { await openExportPicker(); return ''; }, [],
+                ' – choose chat messages and download them as a .txt file', true, true);
         }
-    } catch (e) {
-        console.warn(LOG, 'could not register /chatsearch', e);
+    } catch (err) {
+        console.warn('[Selective Chat Export] Could not register slash command:', err);
     }
 }
 
-function refreshAll() {
-    try { ensurePresetButtons(); } catch (e) { console.warn(LOG, e); }
-    try { watchPromptManager(); ensurePromptFilter(); } catch (e) { console.warn(LOG, e); }
-    try { ensureSettingsFilter(); } catch (e) { console.warn(LOG, e); }
-    try { addWandMenuItem(); } catch (e) { console.warn(LOG, e); }
-    if (!settings().chatSearch) closePanel();
+function addSettingsPanel() {
+    const container = document.getElementById('extensions_settings2') || document.getElementById('extensions_settings');
+    if (!container || document.getElementById('sce_settings')) return;
+    const panel = document.createElement('div');
+    panel.id = 'sce_settings';
+    panel.innerHTML = `
+        <div class="inline-drawer">
+            <div class="inline-drawer-toggle inline-drawer-header">
+                <b>Selective Chat Export</b>
+                <div class="inline-drawer-icon fa-solid fa-circle-chevron-down down"></div>
+            </div>
+            <div class="inline-drawer-content sce-settings-body">
+                <p class="sce-settings-text">Choose which messages from the current chat go into a .txt file. Works with Summaryception’s hidden messages.</p>
+                <div class="menu_button menu_button_icon sce-open-from-settings">
+                    <i class="fa-solid fa-file-export"></i><span>Open export picker</span>
+                </div>
+                <small class="sce-settings-hint">Also in the wand menu, or type <code>/exportpick</code>.</small>
+            </div>
+        </div>`;
+    panel.querySelector('.sce-open-from-settings').addEventListener('click', openExportPicker);
+    container.appendChild(panel);
 }
 
-function bindEvents() {
-    const ctx = getCtx();
-    const ev = getEventTypes();
-    const es = ctx.eventSource;
-    if (!es || typeof es.on !== 'function') return;
-
-    const rerun = debounce(() => {
-        if (state.panel && !state.panel.hidden && !state.suppressRerun) runSearch();
-    }, 400);
-
-    const on = (name, fn) => { if (name) es.on(name, fn); };
-
-    on(ev.APP_READY, () => refreshAll());
-    on(ev.SETTINGS_LOADED, () => refreshAll());
-    on(ev.MAIN_API_CHANGED, () => setTimeout(refreshAll, 50));
-    on(ev.PRESET_CHANGED, () => setTimeout(refreshAll, 50));
-    on(ev.CHAT_CHANGED, () => {
-        // The chat we just left may have changed while it was open: drop its cached copy.
-        if (state.lastChatKey) state.fileCache.delete(state.lastChatKey);
-        state.lastChatKey = currentChatKey();
-        clearHighlight();
-        rerun();
-    });
-    for (const name of ['MESSAGE_RECEIVED', 'MESSAGE_SENT', 'MESSAGE_EDITED', 'MESSAGE_DELETED', 'MESSAGE_SWIPED', 'MESSAGE_UPDATED']) {
-        on(ev[name], () => rerun());
+jQuery(async () => {
+    getSettings();
+    addSettingsPanel();
+    registerSlashCommand();
+    if (!addMenuButton()) {
+        // Wand menu may not exist yet on slow loads; try again once the app is ready.
+        const { eventSource, event_types } = ctx();
+        eventSource?.once?.(event_types.APP_READY, addMenuButton);
+        setTimeout(addMenuButton, 2000);
     }
-}
-
-function boot() {
-    try {
-        settings();
-        addSettingsUi();
-        refreshAll();
-        bindEvents();
-        registerSlashCommand();
-        document.addEventListener('keydown', onGlobalKeydown);
-        state.lastChatKey = currentChatKey();
-        // Some dropdowns (connection profiles, extra selectors) appear after other extensions load.
-        setInterval(() => {
-            try {
-                ensurePresetButtons();
-                watchPromptManager();
-                ensureSettingsFilter();
-                addWandMenuItem();
-            } catch { /* ignore */ }
-        }, 2500);
-        console.log(LOG, 'loaded');
-    } catch (e) {
-        console.error(LOG, 'failed to initialise', e);
-    }
-}
-
-// A plain (non-async) callback works with every jQuery version; fall back to DOM events without jQuery.
-if (typeof window.jQuery === 'function') {
-    window.jQuery(() => boot());
-} else if (document.readyState === 'loading') {
-    document.addEventListener('DOMContentLoaded', boot, { once: true });
-} else {
-    boot();
-}
+    console.log('[Selective Chat Export] loaded');
+});

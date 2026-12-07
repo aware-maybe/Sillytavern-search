@@ -1,12 +1,9 @@
 {
-    "display_name": "Preset & Chat Search",
+    "display_name": "Selective Chat Export",
     "loading_order": 100,
-    "requires": [],
-    "optional": [],
     "js": "index.js",
     "css": "style.css",
     "author": "You",
-    "version": "1.0.0",
-    "homePage": "",
+    "version": "2.2.0",
     "auto_update": false
 }
