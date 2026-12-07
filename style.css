@@ -380,3 +380,310 @@
         margin-left: 0;
     }
 }
+
+/* ==========================================================================
+   STARKIT · SPACE AGE '72
+   The Starkit extensions share two looks. "Classic" is everything above this
+   line: it follows your SillyTavern theme. "Space Age" is everything below,
+   and only applies while <body> has the class "starkit-space-age".
+   The Starkit Hangar has the switch; the choice is saved in
+   extensionSettings.starkit.style and Space Age is the default.
+   ========================================================================== */
+
+@font-face {
+    font-family: "Starkit Righteous";
+    src: url("fonts/righteous-latin-400-normal.woff2") format("woff2");
+    font-weight: 400; font-style: normal; font-display: swap;
+}
+@font-face {
+    font-family: "Starkit Space Mono";
+    src: url("fonts/space-mono-latin-400-normal.woff2") format("woff2");
+    font-weight: 400; font-style: normal; font-display: swap;
+}
+@font-face {
+    font-family: "Starkit Space Mono";
+    src: url("fonts/space-mono-latin-700-normal.woff2") format("woff2");
+    font-weight: 700; font-style: normal; font-display: swap;
+}
+
+body.starkit-space-age {
+    --sa-bg: #1f1510;
+    --sa-deep: #160f0b;
+    --sa-surface: #2c1f17;
+    --sa-surface-2: #3a2a1f;
+    --sa-picked: #3a2619;
+    --sa-ink: #f7e8c9;
+    --sa-muted: #bfa47e;
+    --sa-line: #5a4030;
+    --sa-item-line: #4a3527;
+    --sa-btn-line: #6b4c37;
+    --sa-orange: #ff7a1a;
+    --sa-gold: #f2b636;
+    --sa-red: #e2412b;
+    --sa-teal: #2a9d8f;
+    --sa-display: "Starkit Righteous", "Righteous", "Trebuchet MS", sans-serif;
+    --sa-mono: "Starkit Space Mono", "Space Mono", ui-monospace, monospace;
+    --sa-panel-bg:
+        radial-gradient(circle at 100% 100%, #e2412b 0 34px, #1f1510 34px 38px, #ff7a1a 38px 47px, #1f1510 47px 51px, #f2b636 51px 59px, transparent 60px),
+        radial-gradient(1.5px 1.5px at 50% 50%, rgba(247, 232, 201, .18) 98%, transparent) 0 0 / 31px 37px,
+        #1f1510;
+    --sa-stripes-bottom:
+        linear-gradient(#f2b636 0 0) left calc(100% - 10px) / 100% 3px no-repeat,
+        linear-gradient(#ff7a1a 0 0) left calc(100% - 5px) / 100% 3px no-repeat,
+        linear-gradient(#e2412b 0 0) left bottom / 100% 3px no-repeat;
+    --sa-stripes-top:
+        linear-gradient(#f2b636 0 0) left 0 / 100% 3px no-repeat,
+        linear-gradient(#ff7a1a 0 0) left 5px / 100% 3px no-repeat,
+        linear-gradient(#e2412b 0 0) left 10px / 100% 3px no-repeat;
+    --sa-track-on: repeating-linear-gradient(90deg, #e2412b 0 7px, #ff7a1a 7px 14px, #f2b636 14px 21px);
+    --sa-primary: linear-gradient(180deg, #ff8f3a, #ff6a0a);
+    --sa-btn-shadow: inset 0 -2px 0 rgba(0, 0, 0, .3);
+    --sa-panel-shadow: 0 14px 34px rgba(0, 0, 0, .45);
+    --sa-star: polygon(50% 2%, 62% 36%, 98% 37%, 69% 58%, 80% 94%, 50% 72%, 20% 94%, 31% 58%, 2% 37%, 38% 36%);
+}
+
+/* ---------- Space Age: settings drawer ---------- */
+body.starkit-space-age #stps_settings .inline-drawer-header b {
+    font-family: var(--sa-display);
+    font-weight: 400;
+    letter-spacing: .02em;
+}
+body.starkit-space-age #stps_settings .inline-drawer-content {
+    margin: 6px 0 10px;
+    padding: 14px 14px 26px;
+    color: var(--sa-ink);
+    font-family: var(--sa-mono);
+    font-size: .88em;
+    background: var(--sa-panel-bg);
+    border: 1.5px solid var(--sa-line);
+    border-radius: 20px;
+    box-shadow: var(--sa-panel-shadow);
+}
+body.starkit-space-age #stps_settings .inline-drawer-content .text_pole,
+body.starkit-space-age #stps_settings .inline-drawer-content select,
+body.starkit-space-age #stps_settings .inline-drawer-content textarea {
+    color: var(--sa-ink);
+    background: var(--sa-surface-2);
+    border: 1.5px solid var(--sa-btn-line);
+    border-radius: 10px;
+    font-family: var(--sa-mono);
+}
+body.starkit-space-age #stps_settings .inline-drawer-content .text_pole:focus,
+body.starkit-space-age #stps_settings .inline-drawer-content select:focus,
+body.starkit-space-age #stps_settings .inline-drawer-content textarea:focus {
+    border-color: var(--sa-orange);
+    outline: none;
+}
+body.starkit-space-age #stps_settings .inline-drawer-content .menu_button {
+    color: var(--sa-ink);
+    background: var(--sa-surface-2);
+    border: 1.5px solid var(--sa-btn-line);
+    border-radius: 999px;
+    box-shadow: var(--sa-btn-shadow);
+    white-space: nowrap;
+    filter: none;
+}
+/* text buttons get the Space Mono label; icon-only buttons keep their icon font */
+body.starkit-space-age #stps_settings .inline-drawer-content .menu_button:not([class*="fa-"]) {
+    width: fit-content;
+    font-family: var(--sa-mono);
+    font-weight: 700;
+}
+body.starkit-space-age #stps_settings .inline-drawer-content .menu_button:hover {
+    border-color: var(--sa-gold);
+    background: var(--sa-surface-2);
+}
+body.starkit-space-age #stps_settings .inline-drawer-content .menu_button i,
+body.starkit-space-age #stps_settings .inline-drawer-content .menu_button.fa-solid {
+    color: var(--sa-gold);
+}
+body.starkit-space-age #stps_settings .inline-drawer-content input[type="checkbox"] {
+    accent-color: var(--sa-orange);
+}
+body.starkit-space-age #stps_settings .inline-drawer-content code {
+    font-family: var(--sa-mono);
+    color: var(--sa-gold);
+}
+body.starkit-space-age #stps_settings .inline-drawer-content hr.sysHR {
+    height: 13px;
+    border: 0;
+    margin: 12px 0;
+    background: var(--sa-stripes-top);
+    opacity: 1;
+}
+body.starkit-space-age #stps_settings .inline-drawer-content small {
+    color: var(--sa-muted);
+}
+
+/* ---------- Space Age: chat search panel and preset finder ---------- */
+body.starkit-space-age .stps-panel,
+body.starkit-space-age .stps-pop {
+    color: var(--sa-ink);
+    font-family: var(--sa-mono);
+    font-size: .92em;
+    background: var(--sa-panel-bg);
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+    border: 1.5px solid var(--sa-line);
+    box-shadow: var(--sa-panel-shadow);
+}
+body.starkit-space-age .stps-panel {
+    gap: 8px;
+    padding: 21px 12px 14px;
+    border-radius: 20px;
+    background: var(--sa-stripes-top), var(--sa-panel-bg);
+    background-position: 0 0, 0 0;
+    background-origin: border-box;
+}
+body.starkit-space-age .stps-pop {
+    padding: 8px;
+    border-radius: 16px;
+}
+
+/* search fields */
+body.starkit-space-age .stps-panel .text_pole,
+body.starkit-space-age .stps-pop .text_pole,
+body.starkit-space-age .stps-filter-box .text_pole {
+    color: var(--sa-ink);
+    background: var(--sa-surface-2);
+    border: 1.5px solid var(--sa-btn-line);
+    border-radius: 999px;
+    box-shadow: var(--sa-btn-shadow);
+    font-family: var(--sa-mono);
+    padding-left: 12px;
+}
+body.starkit-space-age .stps-panel select.text_pole { border-radius: 10px; }
+body.starkit-space-age .stps-panel .text_pole:focus,
+body.starkit-space-age .stps-pop .text_pole:focus,
+body.starkit-space-age .stps-filter-box .text_pole:focus {
+    border-color: var(--sa-orange);
+    outline: none;
+}
+body.starkit-space-age .stps-dim,
+body.starkit-space-age .stps-filter-box > i { color: var(--sa-gold); opacity: 1; }
+
+/* round buttons */
+body.starkit-space-age .stps-panel .menu_button {
+    width: 36px;
+    height: 36px;
+    display: inline-grid;
+    place-items: center;
+    padding: 0;
+    color: var(--sa-ink);
+    background: var(--sa-surface-2);
+    border: 1.5px solid var(--sa-btn-line);
+    border-radius: 50%;
+    box-shadow: var(--sa-btn-shadow);
+    filter: none;
+}
+body.starkit-space-age .stps-panel .menu_button:hover { border-color: var(--sa-gold); }
+body.starkit-space-age .stps-panel #stps_close { color: var(--sa-bg); background: var(--sa-red); border-color: var(--sa-red); }
+body.starkit-space-age .stps-count,
+body.starkit-space-age .stps-pop-count,
+body.starkit-space-age .stps-filter-count {
+    font-weight: 700;
+    color: var(--sa-gold);
+    opacity: 1;
+}
+
+/* options drawer */
+body.starkit-space-age .stps-opts {
+    background: var(--sa-surface);
+    border: 1.5px solid var(--sa-item-line);
+    border-radius: 12px;
+}
+body.starkit-space-age .stps-scope {
+    font-size: .72em;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: .12em;
+    color: var(--sa-muted);
+}
+body.starkit-space-age .stps-scope select { font-size: 1.3em; text-transform: none; letter-spacing: 0; }
+body.starkit-space-age .stps-checks input[type="checkbox"] { accent-color: var(--sa-orange); }
+
+/* results */
+body.starkit-space-age .stps-results { gap: 6px; }
+body.starkit-space-age .stps-chat-head {
+    color: var(--sa-gold);
+    font-family: var(--sa-display);
+    font-weight: 400;
+    background: var(--sa-bg);
+    border-bottom: 1.5px dashed var(--sa-line);
+}
+body.starkit-space-age .stps-result {
+    padding: 9px 10px;
+    color: var(--sa-ink);
+    background: var(--sa-surface);
+    border: 1.5px solid var(--sa-item-line);
+    border-radius: 12px;
+}
+body.starkit-space-age .stps-result:hover { background: var(--sa-surface-2); }
+body.starkit-space-age .stps-result.active {
+    background: var(--sa-picked);
+    border-color: var(--sa-orange);
+    box-shadow: inset 4px 0 0 var(--sa-gold);
+}
+body.starkit-space-age .stps-name { font-weight: 700; }
+body.starkit-space-age .stps-id {
+    padding: 1px 7px;
+    border-radius: 999px;
+    background: rgba(247, 232, 201, .08);
+    opacity: 1;
+    color: var(--sa-muted);
+}
+body.starkit-space-age .stps-date { color: var(--sa-muted); opacity: 1; }
+body.starkit-space-age .stps-badge,
+body.starkit-space-age .stps-tag {
+    padding: 1px 8px;
+    border-radius: 999px;
+    border: 1.5px solid currentColor;
+    font-size: .68em;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: .1em;
+    opacity: 1;
+}
+body.starkit-space-age .stps-badge.user { color: var(--sa-orange); }
+body.starkit-space-age .stps-badge.char { color: var(--sa-gold); }
+body.starkit-space-age .stps-badge.sys,
+body.starkit-space-age .stps-tag { color: var(--sa-muted); }
+body.starkit-space-age .stps-error { color: #ff6b52; }
+
+/* highlighted matches */
+body.starkit-space-age .stps-filter-box mark,
+body.starkit-space-age .stps-pop mark,
+body.starkit-space-age .stps-snippet mark {
+    color: var(--sa-bg);
+    background-color: var(--sa-gold);
+    padding: 0 2px;
+}
+body.starkit-space-age ::highlight(stps-match) {
+    background-color: rgba(242, 182, 54, .6);
+}
+body.starkit-space-age #chat .mes.stps-flash { animation-name: stps-flash-sa; }
+@keyframes stps-flash-sa {
+    0%, 35% { box-shadow: inset 0 0 0 2px #ff7a1a, 0 0 18px #f2b636; }
+    100% { box-shadow: none; }
+}
+
+/* preset finder popover list */
+body.starkit-space-age .stps-pop-item { border-radius: 10px; border: 1.5px solid transparent; }
+body.starkit-space-age .stps-pop-item:hover { background: var(--sa-surface-2); }
+body.starkit-space-age .stps-pop-item.active { background: var(--sa-picked); border-color: var(--sa-orange); }
+body.starkit-space-age .stps-pop-check { color: var(--sa-gold); }
+body.starkit-space-age .stps-pop-group { color: var(--sa-muted); opacity: 1; }
+
+/* magnifier button next to preset dropdowns: a gold mission patch */
+body.starkit-space-age .menu_button.stps-preset-btn {
+    color: var(--sa-bg);
+    background: var(--sa-gold);
+    border: 0;
+    border-radius: 50%;
+    box-shadow: 0 0 0 2px var(--sa-bg), 0 0 0 3.5px var(--sa-orange);
+    filter: none;
+    opacity: 1;
+}
+
+/* filter boxes in the Prompt Manager and settings panel */
+body.starkit-space-age .stps-filter-box { font-family: var(--sa-mono); }
