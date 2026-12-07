@@ -1,4 +1,35 @@
-/* Preset & Chat Search — uses SillyTavern theme variables so it follows your theme */
+/* ==========================================================================
+   Preset & Chat Search — styles
+   Classic look: follows your SillyTavern theme, in the same design language
+   as Selective Chat Export (soft tinted surfaces, thin lines, accent pills).
+   All colours come from the --stps-* variables, which the Space Age layer
+   at the bottom of this file remaps.
+   ========================================================================== */
+
+.stps-panel,
+.stps-pop,
+.stps-filter-box,
+.stps-settings {
+    --stps-text: var(--SmartThemeBodyColor, #dcdcd2);
+    --stps-accent: var(--SmartThemeQuoteColor, #e18a24);
+    --stps-accent-2: var(--SmartThemeEmColor, #919191);
+    --stps-accent-ink: var(--SmartThemeBlurTintColor, #171717);
+    --stps-bg: var(--SmartThemeBlurTintColor, rgba(23, 23, 23, 0.95));
+    --stps-surface: color-mix(in srgb, var(--stps-text) 4%, transparent);
+    --stps-surface-2: color-mix(in srgb, var(--stps-text) 8%, transparent);
+    --stps-surface-3: color-mix(in srgb, var(--stps-text) 13%, transparent);
+    --stps-line: color-mix(in srgb, var(--stps-text) 12%, transparent);
+    --stps-muted: color-mix(in srgb, var(--stps-text) 62%, transparent);
+    --stps-accent-soft: color-mix(in srgb, var(--stps-accent) 16%, transparent);
+    --stps-accent-line: color-mix(in srgb, var(--stps-accent) 55%, transparent);
+    --stps-picked: color-mix(in srgb, var(--stps-accent) 7%, transparent);
+    --stps-track-on: var(--stps-accent);
+    --stps-knob: var(--stps-text);
+    --stps-knob-on: var(--stps-accent-ink);
+    --stps-radius: 10px;
+    --stps-radius-sm: 7px;
+    --stps-tap: 36px;
+}
 
 /* ---------- shared ---------- */
 .stps-pm-hidden,
@@ -10,24 +41,71 @@
     display: block !important;
 }
 
-.stps-input {
-    flex: 1 1 auto;
-    min-width: 0;
-    margin: 0 !important;
-}
-
 .stps-filter-box mark,
 .stps-pop mark,
 .stps-snippet mark {
-    background-color: var(--SmartThemeQuoteColor, #e18a24);
-    color: var(--SmartThemeBlurTintColor, #000);
+    background-color: var(--stps-accent, var(--SmartThemeQuoteColor, #e18a24));
+    color: var(--stps-accent-ink, var(--SmartThemeBlurTintColor, #000));
     border-radius: 3px;
-    padding: 0 1px;
+    padding: 0 2px;
+}
+
+/* search fields: soft surface, thin line, accent line on focus */
+.stps-panel .stps-input,
+.stps-pop .stps-input,
+.stps-filter-box .stps-input {
+    flex: 1 1 auto;
+    min-width: 0;
+    min-height: var(--stps-tap);
+    margin: 0 !important;
+    padding: 6px 12px;
+    color: var(--stps-text);
+    background: var(--stps-surface);
+    border: 1px solid var(--stps-line);
+    border-radius: var(--stps-radius-sm);
+    outline: none;
+    transition: border-color 0.15s, background-color 0.15s;
+}
+
+.stps-panel .stps-input:focus,
+.stps-pop .stps-input:focus,
+.stps-filter-box .stps-input:focus {
+    border-color: var(--stps-accent-line);
+    background: var(--stps-surface-2);
+}
+
+/* counters: accent pill, like Selective Chat's selection counter */
+.stps-count,
+.stps-pop-count,
+.stps-filter-count {
+    flex: 0 0 auto;
+    min-width: 2.6em;
+    padding: 3px 10px;
+    text-align: center;
+    font-size: 0.85em;
+    font-weight: 700;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+    color: var(--stps-accent);
+    background: var(--stps-accent-soft);
+    border: 1px solid var(--stps-accent-line);
+    border-radius: 999px;
+}
+
+.stps-count:empty,
+.stps-pop-count:empty,
+.stps-filter-count:empty {
+    display: none;
 }
 
 /* ---------- preset search button + popover ---------- */
-.stps-preset-btn {
+.menu_button.stps-preset-btn {
     flex: 0 0 auto;
+    color: var(--SmartThemeQuoteColor, #e18a24);
+    background: color-mix(in srgb, var(--SmartThemeQuoteColor, #e18a24) 16%, transparent);
+    border: 1px solid color-mix(in srgb, var(--SmartThemeQuoteColor, #e18a24) 55%, transparent);
+    border-radius: 7px;
+    filter: none;
 }
 
 .stps-pop {
@@ -37,48 +115,52 @@
     display: flex;
     flex-direction: column;
     max-height: min(60vh, 440px);
-    padding: 6px;
-    gap: 6px;
-    background-color: var(--SmartThemeBlurTintColor, rgba(23, 23, 23, 0.95));
+    padding: 8px;
+    gap: 8px;
+    color: var(--stps-text);
+    background-color: var(--stps-bg);
     backdrop-filter: blur(var(--SmartThemeBlurStrength, 10px));
     -webkit-backdrop-filter: blur(var(--SmartThemeBlurStrength, 10px));
-    border: 1px solid var(--SmartThemeBorderColor, #555);
-    border-radius: 10px;
-    box-shadow: 0 6px 24px var(--SmartThemeShadowColor, rgba(0, 0, 0, 0.6));
-    color: var(--SmartThemeBodyColor, #ddd);
+    border: 1px solid var(--stps-line);
+    border-radius: 12px;
+    box-shadow: 0 8px 28px var(--SmartThemeShadowColor, rgba(0, 0, 0, 0.6));
 }
 
 .stps-pop-head {
     display: flex;
     align-items: center;
-    gap: 6px;
-}
-
-.stps-pop-count {
-    flex: 0 0 auto;
-    font-size: 0.85em;
-    opacity: 0.7;
+    gap: 8px;
 }
 
 .stps-pop-list {
     overflow-y: auto;
     overscroll-behavior: contain;
     min-height: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
 }
 
 .stps-pop-item {
     display: flex;
     align-items: center;
-    gap: 6px;
-    padding: 6px 8px;
-    border-radius: 6px;
+    gap: 8px;
+    min-height: 38px;
+    padding: 7px 10px;
+    border: 1px solid transparent;
+    border-radius: var(--stps-radius-sm);
     cursor: pointer;
     line-height: 1.3;
+    transition: background-color 0.12s, border-color 0.12s;
 }
 
-.stps-pop-item:hover,
+.stps-pop-item:hover {
+    background: var(--stps-surface-2);
+}
+
 .stps-pop-item.active {
-    background-color: var(--white30a, rgba(255, 255, 255, 0.12));
+    background: var(--stps-accent-soft);
+    border-color: var(--stps-accent-line);
 }
 
 .stps-pop-item.disabled {
@@ -89,11 +171,15 @@
 .stps-pop-check {
     flex: 0 0 1em;
     visibility: hidden;
-    color: var(--SmartThemeQuoteColor, #e18a24);
+    color: var(--stps-accent);
 }
 
 .stps-pop-item.selected .stps-pop-check {
     visibility: visible;
+}
+
+.stps-pop-item.selected .stps-pop-text {
+    font-weight: 600;
 }
 
 .stps-pop-text {
@@ -103,34 +189,39 @@
 
 .stps-pop-group {
     flex: 0 0 auto;
-    font-size: 0.8em;
-    opacity: 0.6;
+    padding: 1px 7px;
+    font-size: 0.7em;
+    font-weight: 600;
+    letter-spacing: 0.03em;
+    text-transform: uppercase;
+    color: var(--stps-muted);
+    border: 1px solid var(--stps-line);
+    border-radius: 999px;
 }
 
 .stps-empty {
-    padding: 10px;
+    padding: 16px;
     text-align: center;
-    opacity: 0.7;
+    font-size: 0.9em;
+    color: var(--stps-muted);
+    border: 1px dashed var(--stps-line);
+    border-radius: var(--stps-radius);
 }
 
 /* ---------- filter boxes (prompt manager, settings panel) ---------- */
 .stps-filter-box {
     display: flex;
     align-items: center;
-    gap: 6px;
-    margin: 4px 0 6px;
+    gap: 8px;
+    margin: 4px 0 8px;
+    color: var(--stps-text);
 }
 
 .stps-filter-box > i {
-    opacity: 0.7;
-}
-
-.stps-filter-count {
     flex: 0 0 auto;
-    font-size: 0.85em;
-    opacity: 0.75;
-    min-width: 2em;
-    text-align: right;
+    width: 16px;
+    text-align: center;
+    color: var(--stps-accent);
 }
 
 /* ---------- chat search panel ---------- */
@@ -145,15 +236,15 @@
     z-index: 3100;
     display: flex;
     flex-direction: column;
-    gap: 6px;
-    padding: 8px;
-    background-color: var(--SmartThemeBlurTintColor, rgba(23, 23, 23, 0.95));
+    gap: 10px;
+    padding: 12px;
+    color: var(--stps-text);
+    background-color: var(--stps-bg);
     backdrop-filter: blur(var(--SmartThemeBlurStrength, 10px));
     -webkit-backdrop-filter: blur(var(--SmartThemeBlurStrength, 10px));
-    border: 1px solid var(--SmartThemeBorderColor, #555);
-    border-radius: 10px;
-    box-shadow: 0 6px 28px var(--SmartThemeShadowColor, rgba(0, 0, 0, 0.6));
-    color: var(--SmartThemeBodyColor, #ddd);
+    border: 1px solid var(--stps-line);
+    border-radius: 14px;
+    box-shadow: 0 8px 32px var(--SmartThemeShadowColor, rgba(0, 0, 0, 0.6));
 }
 
 .stps-panel[hidden],
@@ -164,60 +255,166 @@
 .stps-row {
     display: flex;
     align-items: center;
-    gap: 4px;
+    gap: 6px;
 }
 
+/* the magnifier sits in an accent tile, like Selective Chat's header icon */
+.stps-dim {
+    flex: 0 0 auto;
+    display: grid;
+    place-items: center;
+    width: var(--stps-tap);
+    height: var(--stps-tap);
+    padding: 0;
+    color: var(--stps-accent);
+    background: var(--stps-accent-soft);
+    border: 1px solid var(--stps-accent-line);
+    border-radius: var(--stps-radius-sm);
+}
+
+/* icon buttons */
 .stps-row .menu_button {
     flex: 0 0 auto;
+    display: grid;
+    place-items: center;
+    width: var(--stps-tap);
+    height: var(--stps-tap);
     margin: 0;
+    padding: 0;
+    color: var(--stps-text);
+    background: var(--stps-surface-2);
+    border: 1px solid var(--stps-line);
+    border-radius: var(--stps-radius-sm);
+    filter: none;
+    transition: background-color 0.15s, border-color 0.15s, color 0.15s;
 }
 
-.stps-dim {
-    opacity: 0.7;
-    padding: 0 4px;
+.stps-row .menu_button:hover {
+    background: var(--stps-surface-3);
+    border-color: var(--stps-accent-line);
 }
 
-.stps-count {
-    flex: 0 0 auto;
-    min-width: 3em;
-    text-align: center;
-    font-size: 0.85em;
-    opacity: 0.8;
+.stps-row .menu_button.active,
+.stps-row #stps_toggle_opts.stps-on {
+    color: var(--stps-accent-ink);
+    background: var(--stps-accent);
+    border-color: var(--stps-accent);
 }
 
+.stps-row #stps_close:hover {
+    color: #e86a6a;
+    background: color-mix(in srgb, #e05252 18%, transparent);
+    border-color: color-mix(in srgb, #e05252 45%, transparent);
+}
+
+/* options: a folded panel, like Selective Chat's export options */
 .stps-opts {
     display: flex;
     flex-direction: column;
-    gap: 6px;
-    padding: 6px;
-    border: 1px solid var(--SmartThemeBorderColor, #555);
-    border-radius: 8px;
+    gap: 10px;
+    padding: 12px 14px;
+    background: var(--stps-surface);
+    border: 1px solid var(--stps-line);
+    border-radius: var(--stps-radius);
 }
 
 .stps-scope {
     display: flex;
     align-items: center;
-    gap: 6px;
+    gap: 10px;
+    white-space: nowrap;
+    font-size: 0.8em;
+    font-weight: 600;
+    letter-spacing: 0.05em;
+    text-transform: uppercase;
+    color: var(--stps-muted);
 }
 
 .stps-scope select {
     flex: 1 1 auto;
+    min-height: var(--stps-tap);
     margin: 0;
+    font-size: 1.2em;
+    letter-spacing: 0;
+    text-transform: none;
+    color: var(--stps-text);
+    background: var(--stps-surface);
+    border: 1px solid var(--stps-line);
+    border-radius: var(--stps-radius-sm);
 }
 
 .stps-checks {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 4px 14px;
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(170px, 1fr));
+    gap: 8px 16px;
 }
 
 .stps-checks .checkbox_label {
     margin: 0;
+    align-items: center;
+    gap: 10px;
+    cursor: pointer;
+}
+
+/* checkboxes become switches, like Selective Chat's option switches */
+.stps-checks input[type="checkbox"],
+.stps-settings input[type="checkbox"] {
+    position: relative;
+    display: block;
+    flex-shrink: 0;
+    width: 38px;
+    height: 22px;
+    margin: 0;
+    padding: 0;
+    overflow: visible;
+    border-radius: 999px;
+    border: 1px solid var(--stps-line);
+    outline: none;
+    background: var(--stps-surface-3);
+    box-shadow: none;
+    transform: none;
+    filter: none;
+    cursor: pointer;
+    transition: background-color 0.2s, border-color 0.2s;
+}
+
+.stps-checks input[type="checkbox"]::before,
+.stps-settings input[type="checkbox"]::before {
+    content: '';
+    position: absolute;
+    top: 2px;
+    left: 2px;
+    width: 16px;
+    height: 16px;
+    border-radius: 50%;
+    clip-path: none;
+    box-shadow: none;
+    background: var(--stps-knob);
+    transform: none;
+    transition: transform 0.2s ease, background-color 0.2s;
+}
+
+.stps-checks input[type="checkbox"]:checked,
+.stps-settings input[type="checkbox"]:checked {
+    background: var(--stps-track-on);
+    border-color: var(--stps-accent);
+}
+
+.stps-checks input[type="checkbox"]:checked::before,
+.stps-settings input[type="checkbox"]:checked::before {
+    transform: translateX(16px);
+    background: var(--stps-knob-on);
+}
+
+.stps-checks input[type="checkbox"]:focus-visible,
+.stps-settings input[type="checkbox"]:focus-visible {
+    outline: 2px solid var(--stps-accent);
+    outline-offset: 2px;
 }
 
 .stps-status {
     font-size: 0.85em;
-    opacity: 0.85;
+    color: var(--stps-muted);
     min-height: 0;
 }
 
@@ -225,17 +422,24 @@
     display: none;
 }
 
-.stps-error {
-    color: var(--fullred, #e44);
+.stps-status i {
+    color: var(--stps-accent);
 }
 
+.stps-error {
+    color: var(--fullred, #e86a6a);
+}
+
+/* results: one bordered list with divided rows, like Selective Chat's message list */
 .stps-results {
     overflow-y: auto;
     overscroll-behavior: contain;
     min-height: 0;
     display: flex;
     flex-direction: column;
-    gap: 4px;
+    background: var(--stps-surface);
+    border: 1px solid var(--stps-line);
+    border-radius: var(--stps-radius);
 }
 
 .stps-results:empty {
@@ -246,75 +450,122 @@
     position: sticky;
     top: 0;
     z-index: 1;
-    padding: 4px 6px;
-    font-size: 0.85em;
-    font-weight: bold;
-    background-color: var(--SmartThemeBlurTintColor, rgba(23, 23, 23, 0.95));
-    border-bottom: 1px solid var(--SmartThemeBorderColor, #555);
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 8px 14px;
+    font-size: 0.78em;
+    font-weight: 600;
+    letter-spacing: 0.05em;
+    text-transform: uppercase;
+    color: var(--stps-muted);
+    background-color: var(--stps-bg);
+    border-bottom: 1px solid var(--stps-line);
     overflow-wrap: anywhere;
 }
 
+.stps-chat-head i {
+    color: var(--stps-accent);
+}
+
 .stps-result {
-    padding: 6px 8px;
-    border-radius: 8px;
-    border: 1px solid transparent;
+    position: relative;
+    padding: 10px 14px 10px 16px;
     cursor: pointer;
+    transition: background-color 0.12s;
+}
+
+.stps-result + .stps-result {
+    border-top: 1px solid var(--stps-line);
+}
+
+.stps-result::before {
+    content: '';
+    position: absolute;
+    left: 0;
+    top: 8px;
+    bottom: 8px;
+    width: 3px;
+    border-radius: 0 3px 3px 0;
+    background: transparent;
+    transition: background-color 0.12s;
 }
 
 .stps-result:hover {
-    background-color: var(--white30a, rgba(255, 255, 255, 0.08));
+    background: var(--stps-surface-2);
 }
 
 .stps-result.active {
-    border-color: var(--SmartThemeQuoteColor, #e18a24);
-    background-color: var(--white30a, rgba(255, 255, 255, 0.1));
+    background: var(--stps-picked);
+}
+
+.stps-result.active::before {
+    background: var(--stps-accent);
+}
+
+.stps-result:focus-visible {
+    outline: 2px solid var(--stps-accent);
+    outline-offset: -2px;
 }
 
 .stps-meta {
     display: flex;
     flex-wrap: wrap;
-    align-items: baseline;
+    align-items: center;
     gap: 4px 8px;
     font-size: 0.85em;
 }
 
 .stps-name {
+    font-weight: 600;
     overflow-wrap: anywhere;
 }
 
 .stps-id,
 .stps-date {
-    opacity: 0.65;
+    font-size: 0.92em;
+    font-variant-numeric: tabular-nums;
+    color: var(--stps-muted);
 }
 
 .stps-date {
     margin-left: auto;
 }
 
+/* badges: small uppercase pills, like Selective Chat's message badges */
 .stps-badge,
 .stps-tag {
-    font-size: 0.8em;
-    padding: 0 5px;
-    border-radius: 4px;
-    border: 1px solid var(--SmartThemeBorderColor, #555);
-    opacity: 0.85;
-    font-weight: normal;
+    padding: 1px 7px;
+    font-size: 0.72em;
+    font-weight: 600;
+    letter-spacing: 0.03em;
+    text-transform: uppercase;
+    color: var(--stps-muted);
+    border: 1px solid var(--stps-line);
+    border-radius: 999px;
 }
 
 .stps-badge.user {
-    color: var(--SmartThemeQuoteColor, #e18a24);
+    color: var(--stps-accent);
+    background: var(--stps-accent-soft);
+    border-color: var(--stps-accent-line);
 }
 
 .stps-badge.char {
-    color: var(--SmartThemeEmColor, #aaa);
+    color: var(--stps-accent-2);
+    border-color: color-mix(in srgb, var(--stps-accent-2) 45%, transparent);
+}
+
+.stps-badge.sys {
+    border-style: dashed;
 }
 
 .stps-snippet {
-    margin-top: 2px;
+    margin-top: 4px;
     font-size: 0.92em;
-    line-height: 1.35;
+    line-height: 1.4;
     overflow-wrap: anywhere;
-    opacity: 0.95;
+    color: color-mix(in srgb, var(--stps-text) 88%, transparent);
 }
 
 /* highlighted message in the chat */
@@ -343,23 +594,79 @@
 .stps-settings-body {
     display: flex;
     flex-direction: column;
-    gap: 6px;
+    gap: 10px;
+}
+
+.stps-settings .checkbox_label {
+    align-items: center;
+    gap: 12px;
+    padding: 2px 0;
+    cursor: pointer;
 }
 
 .stps-settings .stps-indent {
-    margin-left: 1.6em;
+    margin-left: 1.8em;
+    padding-left: 12px;
+    border-left: 2px solid var(--stps-line);
 }
 
 .stps-set-row {
     display: flex;
     flex-wrap: wrap;
     align-items: center;
-    gap: 6px;
+    gap: 8px 10px;
+}
+
+.stps-set-row input,
+.stps-settings textarea.text_pole {
+    margin: 0;
+    padding: 6px 10px;
+    color: var(--stps-text);
+    background: var(--stps-surface);
+    border: 1px solid var(--stps-line);
+    border-radius: var(--stps-radius-sm);
 }
 
 .stps-set-row input {
     width: 6em;
-    margin: 0;
+    min-height: var(--stps-tap);
+}
+
+.stps-set-row input:focus,
+.stps-settings textarea.text_pole:focus {
+    border-color: var(--stps-accent-line);
+    outline: none;
+}
+
+.stps-settings #stps_open_btn {
+    width: fit-content;
+    gap: 8px;
+    min-height: var(--stps-tap);
+    padding: 6px 14px;
+    color: var(--stps-text);
+    background: var(--stps-surface-2);
+    border: 1px solid var(--stps-line);
+    border-radius: var(--stps-radius-sm);
+    filter: none;
+}
+
+.stps-settings #stps_open_btn:hover {
+    background: var(--stps-surface-3);
+    border-color: var(--stps-accent-line);
+}
+
+.stps-settings #stps_open_btn i {
+    color: var(--stps-accent);
+}
+
+/* ---------- touch devices: bigger targets ---------- */
+@media (pointer: coarse) {
+    .stps-panel,
+    .stps-pop,
+    .stps-filter-box,
+    .stps-settings {
+        --stps-tap: 42px;
+    }
 }
 
 /* ---------- small screens ---------- */
@@ -368,16 +675,37 @@
         top: calc(var(--topBarBlockSize, 50px) + 4px);
         width: calc(100vw - 10px);
         max-height: 65dvh;
+        padding: 10px;
     }
 
     /* 16px stops iOS from zooming into the field */
-    .stps-input,
+    .stps-panel .stps-input,
+    .stps-pop .stps-input,
+    .stps-filter-box .stps-input,
     .stps-panel select {
         font-size: 16px;
     }
 
     .stps-date {
         margin-left: 0;
+    }
+}
+
+@media (max-width: 480px) {
+    .stps-row {
+        gap: 4px;
+    }
+
+    .stps-dim {
+        display: none;
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .stps-panel *,
+    .stps-pop *,
+    .stps-settings * {
+        transition: none !important;
     }
 }
 
@@ -687,3 +1015,51 @@ body.starkit-space-age .menu_button.stps-preset-btn {
 
 /* filter boxes in the Prompt Manager and settings panel */
 body.starkit-space-age .stps-filter-box { font-family: var(--sa-mono); }
+
+/* ---------- Space Age: remap the Classic colour variables ---------- */
+body.starkit-space-age :is(.stps-panel, .stps-pop, .stps-filter-box, .stps-settings) {
+    --stps-text: var(--sa-ink);
+    --stps-accent: var(--sa-orange);
+    --stps-accent-2: var(--sa-gold);
+    --stps-accent-ink: var(--sa-bg);
+    --stps-bg: var(--sa-bg);
+    --stps-surface: var(--sa-surface);
+    --stps-surface-2: var(--sa-surface-2);
+    --stps-surface-3: #4a3527;
+    --stps-line: var(--sa-item-line);
+    --stps-muted: var(--sa-muted);
+    --stps-accent-soft: rgba(255, 122, 26, .14);
+    --stps-accent-line: rgba(255, 122, 26, .6);
+    --stps-picked: var(--sa-picked);
+    --stps-track-on: var(--sa-track-on);
+    --stps-knob: var(--sa-muted);
+    --stps-knob-on: var(--sa-ink);
+}
+/* Space Age shows results as separate cards rather than one divided list */
+body.starkit-space-age .stps-results {
+    background: transparent;
+    border: 0;
+    border-radius: 0;
+}
+body.starkit-space-age .stps-result::before { display: none; }
+body.starkit-space-age .stps-dim {
+    color: var(--sa-bg);
+    background: var(--sa-orange);
+    border: 0;
+    border-radius: 50%;
+}
+body.starkit-space-age .stps-count,
+body.starkit-space-age .stps-pop-count,
+body.starkit-space-age .stps-filter-count {
+    background: var(--sa-bg);
+    border: 1.5px solid var(--sa-line);
+}
+body.starkit-space-age .stps-opts .checkbox_label { font-size: .95em; }
+
+/* keep the magnifier button's colours on hover (SillyTavern's own hover would grey it out) */
+.menu_button.stps-preset-btn:not(.disabled):not([disabled]):hover {
+    background: color-mix(in srgb, var(--SmartThemeQuoteColor, #e18a24) 26%, transparent);
+}
+body.starkit-space-age .menu_button.stps-preset-btn:not(.disabled):not([disabled]):hover {
+    background: #ffc650;
+}

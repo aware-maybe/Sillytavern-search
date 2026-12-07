@@ -616,6 +616,7 @@ function buildPanel() {
     el.querySelector('#stps_toggle_opts').addEventListener('click', () => {
         const opts = el.querySelector('#stps_opts');
         opts.hidden = !opts.hidden;
+        el.querySelector('#stps_toggle_opts').classList.toggle('stps-on', !opts.hidden);
     });
 
     const scope = el.querySelector('#stps_scope');
