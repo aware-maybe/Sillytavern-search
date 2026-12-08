@@ -1,4 +1,9 @@
 # Sillytavern-search
+
+## Replace
+
+The chat search panel can replace what it finds. Tap the arrows button next to the search options to open the replace field, type what to put in place of each match, then press Replace to change the selected match and move on to the next one, or Replace all to change every match in the chat after a confirmation that says how many will change. Leaving the field empty deletes the matches. Replace follows the search options: Match case, Whole word and the user, character and system message filters decide what is replaced, Other swipes also changes the swipes you are not looking at, and with Regex on the replacement can use `$1`, `$2` and so on for groups and `$&` for the whole match. It only changes the chat you have open, even when searching all chats. Undo puts back everything the last replace changed, and a run of single replaces in a row is undone together.
+
 ## Look
 
 This extension is part of the Starkit family and has two looks. Space Age, the default, is a retro '72 style with sunset stripes and the Righteous and Space Mono fonts, which are bundled in `fonts/` so they work offline (SIL Open Font License, see `fonts/OFL.txt`). Classic follows your SillyTavern theme. There are two Look switches at the bottom of this extension's settings, one for its settings panel and one for everything outside it (the search panel, preset popover and filter boxes), so you can, for example, keep the panel Classic and use Space Age everywhere else. These switches change this extension only. The Starkit Hangar (https://github.com/aware-maybe/Starkit-Hangar) has the same two switches for the whole family: changing them there restyles every Starkit extension at once and replaces the choice made here. Changes show straight away, and the choice is remembered in your SillyTavern settings.

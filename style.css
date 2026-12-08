@@ -248,7 +248,10 @@
 }
 
 .stps-panel[hidden],
-.stps-opts[hidden] {
+.stps-opts[hidden],
+.stps-replace[hidden],
+.stps-replace-note[hidden],
+.stps-text-btn[hidden] {
     display: none !important;
 }
 
@@ -305,6 +308,68 @@
     color: #e86a6a;
     background: color-mix(in srgb, #e05252 18%, transparent);
     border-color: color-mix(in srgb, #e05252 45%, transparent);
+}
+
+/* replace: a folded panel under the search field */
+.stps-replace {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    padding: 10px;
+    background: var(--stps-surface);
+    border: 1px solid var(--stps-line);
+    border-radius: var(--stps-radius);
+}
+
+.stps-row #stps_toggle_replace.stps-on {
+    color: var(--stps-accent-ink);
+    background: var(--stps-accent);
+    border-color: var(--stps-accent);
+}
+
+.stps-replace-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+}
+
+.stps-panel .menu_button.stps-text-btn {
+    flex: 1 1 auto;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    width: auto;
+    min-height: var(--stps-tap);
+    margin: 0;
+    padding: 6px 14px;
+    white-space: nowrap;
+    color: var(--stps-text);
+    background: var(--stps-surface-2);
+    border: 1px solid var(--stps-line);
+    border-radius: var(--stps-radius-sm);
+    filter: none;
+}
+
+.stps-panel .menu_button.stps-text-btn:not(:disabled):hover {
+    background: var(--stps-surface-3);
+    border-color: var(--stps-accent-line);
+}
+
+.stps-panel .menu_button#stps_replace_all {
+    color: var(--stps-accent-ink);
+    background: var(--stps-accent);
+    border-color: var(--stps-accent);
+}
+
+.stps-panel .menu_button.stps-text-btn:disabled {
+    opacity: 0.45;
+    cursor: not-allowed;
+}
+
+.stps-replace-note {
+    font-size: 0.85em;
+    color: var(--stps-muted);
 }
 
 /* options: a folded panel, like Selective Chat's export options */
@@ -906,6 +971,37 @@ body.stps-space-age .stps-panel .menu_button {
     filter: none;
 }
 body.stps-space-age .stps-panel .menu_button:hover { border-color: var(--sa-gold); }
+body.stps-space-age .stps-panel #stps_toggle_replace.stps-on,
+body.stps-space-age .stps-panel #stps_toggle_opts.stps-on { color: var(--sa-bg); background: var(--sa-orange); border-color: var(--sa-orange); }
+body.stps-space-age .stps-replace {
+    background: var(--sa-surface);
+    border: 1.5px solid var(--sa-item-line);
+    border-radius: 12px;
+}
+body.stps-space-age .stps-panel .menu_button.stps-text-btn {
+    width: auto;
+    height: auto;
+    min-height: 38px;
+    display: inline-flex;
+    padding: 6px 16px;
+    font-family: var(--sa-mono);
+    font-weight: 700;
+    font-size: .9em;
+    color: var(--sa-ink);
+    background: var(--sa-surface-2);
+    border: 1.5px solid var(--sa-btn-line);
+    border-bottom-width: 4px;
+    border-radius: 999px;
+}
+body.stps-space-age .stps-panel .menu_button#stps_replace_one { border-bottom-color: var(--sa-gold); }
+body.stps-space-age .stps-panel .menu_button#stps_replace_all {
+    color: var(--sa-bg);
+    background: var(--sa-orange);
+    border-color: var(--sa-orange);
+    border-bottom-color: var(--sa-red);
+}
+body.stps-space-age .stps-panel .menu_button#stps_undo { border-bottom-color: var(--sa-red); }
+body.stps-space-age .stps-replace-note { font-family: var(--sa-mono); color: var(--sa-muted); }
 body.stps-space-age .stps-panel #stps_close { color: var(--sa-bg); background: var(--sa-red); border-color: var(--sa-red); }
 body.stps-space-age .stps-count,
 body.stps-space-age .stps-pop-count,

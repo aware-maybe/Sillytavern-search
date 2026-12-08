@@ -36,6 +36,7 @@ const DEFAULTS = Object.freeze({
     maxResults: 300,
     snippetChars: 60,
     lastQuery: '',
+    lastReplace: '',
 });
 
 /** Preset dropdowns that get a search button. Missing ones are skipped silently. */
@@ -144,6 +145,13 @@ function makeSnippet(text, ranges, ctxChars) {
     }
     html += escapeHtml(text.slice(pos, end)) + (end < text.length ? ' …' : '');
     return html.replace(/\s*\n\s*/g, ' ↵ ');
+}
+
+/** Whether the search options include this message (user, character, system / hidden). */
+function includedByFilters(m, s) {
+    if (!m || typeof m !== 'object') return false;
+    if (m.is_system) return !!s.includeSystem;
+    return m.is_user ? !!s.includeUser : !!s.includeChar;
 }
 
 /** Searches an array of chat messages. Index in the array == mesid in the DOM. */
@@ -561,8 +569,21 @@ function buildPanel() {
             <span id="stps_count" class="stps-count"></span>
             <div id="stps_prev" class="menu_button menu_button_icon fa-solid fa-chevron-up" title="Previous result (Shift+Enter)"></div>
             <div id="stps_next" class="menu_button menu_button_icon fa-solid fa-chevron-down" title="Next result (Enter)"></div>
+            <div id="stps_toggle_replace" class="menu_button menu_button_icon fa-solid fa-right-left" title="Replace"></div>
             <div id="stps_toggle_opts" class="menu_button menu_button_icon fa-solid fa-sliders" title="Search options"></div>
             <div id="stps_close" class="menu_button menu_button_icon fa-solid fa-xmark" title="Close (Esc)"></div>
+        </div>
+        <div id="stps_replace_box" class="stps-replace" hidden>
+            <div class="stps-row">
+                <i class="fa-solid fa-pen stps-dim"></i>
+                <input id="stps_replace" class="text_pole stps-input" type="text" autocomplete="off" spellcheck="false" placeholder="Replace with…">
+            </div>
+            <div class="stps-replace-actions">
+                <button type="button" id="stps_replace_one" class="menu_button stps-text-btn" title="Replace the selected match, then go to the next one">Replace</button>
+                <button type="button" id="stps_replace_all" class="menu_button stps-text-btn" title="Replace every match in this chat">Replace all</button>
+                <button type="button" id="stps_undo" class="menu_button stps-text-btn" title="Put back what the last replace changed" hidden><i class="fa-solid fa-rotate-left"></i> Undo</button>
+            </div>
+            <div id="stps_replace_note" class="stps-replace-note"></div>
         </div>
         <div id="stps_opts" class="stps-opts" hidden>
             <label class="stps-scope">Search in
@@ -618,6 +639,23 @@ function buildPanel() {
         opts.hidden = !opts.hidden;
         el.querySelector('#stps_toggle_opts').classList.toggle('stps-on', !opts.hidden);
     });
+
+    const replaceBox = el.querySelector('#stps_replace_box');
+    const replaceInput = el.querySelector('#stps_replace');
+    replaceInput.value = s.lastReplace || '';
+    el.querySelector('#stps_toggle_replace').addEventListener('click', () => {
+        replaceBox.hidden = !replaceBox.hidden;
+        el.querySelector('#stps_toggle_replace').classList.toggle('stps-on', !replaceBox.hidden);
+        if (!replaceBox.hidden) { updateReplaceUi(); replaceInput.focus(); }
+    });
+    replaceInput.addEventListener('input', () => { settings().lastReplace = replaceInput.value; saveSettings(); });
+    replaceInput.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter') { e.preventDefault(); replaceOne(); }
+        else if (e.key === 'Escape') { e.preventDefault(); closePanel(); }
+    });
+    el.querySelector('#stps_replace_one').addEventListener('click', () => replaceOne());
+    el.querySelector('#stps_replace_all').addEventListener('click', () => replaceAll());
+    el.querySelector('#stps_undo').addEventListener('click', () => undoReplace());
 
     const scope = el.querySelector('#stps_scope');
     scope.value = s.scope === 'all' ? 'all' : 'current';
@@ -733,6 +771,7 @@ async function runSearch() {
         resultsEl.innerHTML = '';
         setStatus('');
         updateCount();
+        updateReplaceUi();
         return;
     }
 
@@ -812,6 +851,7 @@ async function runSearch() {
     if (prevId) state.current = all.findIndex((r) => `${r.ck}#${r.mesId}` === prevId);
     renderResults();
     updateCount();
+    updateReplaceUi();
 }
 
 function renderResults() {
@@ -892,6 +932,276 @@ async function goTo(idx) {
     let re = null;
     try { re = buildMatcher(state.panel.querySelector('#stps_query').value, settings()); } catch { /* ignore */ }
     await jumpToMessage(r.mesId, re);
+}
+
+/* ------------------------------------------------------------------ */
+/* Replacing                                                           */
+/* ------------------------------------------------------------------ */
+
+/**
+ * Builds the text a match is replaced with. With Regex on, the replacement can use
+ * $1, $<name>, $& and $$ like JavaScript's String.replace; otherwise it is used as typed.
+ */
+function expandReplacement(replacement, match, useRegex) {
+    if (!useRegex) return replacement;
+    const groups = match.groups || {};
+    return replacement.replace(/\$(\$|&|<([^>]*)>|(\d{1,2}))/g, (all, what, name, num) => {
+        if (what === '$') return '$';
+        if (what === '&') return match[0];
+        if (name !== undefined) return groups[name] ?? '';
+        let n = Number(num);
+        // "$12" with only one group means group 1 followed by "2".
+        if (n >= match.length && num.length === 2) {
+            n = Number(num[0]);
+            return n > 0 && n < match.length ? (match[n] ?? '') + num[1] : all;
+        }
+        return n > 0 && n < match.length ? (match[n] ?? '') : all;
+    });
+}
+
+/** Replaces matches of re in text: all of them, or only the first when limit is 1. Returns the new text and how many changed. */
+function replaceIn(text, re, replacement, useRegex, limit = Infinity) {
+    let out = '';
+    let pos = 0;
+    let count = 0;
+    re.lastIndex = 0;
+    let m;
+    while (count < limit && (m = re.exec(text)) !== null) {
+        if (m[0].length === 0) { re.lastIndex++; continue; }
+        out += text.slice(pos, m.index) + expandReplacement(replacement, m, useRegex);
+        pos = m.index + m[0].length;
+        count++;
+    }
+    re.lastIndex = 0;
+    return { text: out + text.slice(pos), count };
+}
+
+function replaceInputs() {
+    const panel = state.panel;
+    const s = settings();
+    const query = panel.querySelector('#stps_query').value;
+    const replacement = panel.querySelector('#stps_replace').value;
+    let re = null;
+    try { re = buildMatcher(query, s); } catch { re = null; }
+    return { s, query, replacement, re };
+}
+
+/** The live chat's results, which are the only ones replace can change. */
+function liveResults() {
+    return state.results.filter((r) => r.live);
+}
+
+function updateReplaceUi() {
+    const panel = state.panel;
+    if (!panel) return;
+    const box = panel.querySelector('#stps_replace_box');
+    if (box.hidden) return;
+    const live = liveResults();
+    const others = state.results.length - live.length;
+    const total = live.reduce((n, r) => n + r.count, 0);
+    panel.querySelector('#stps_replace_one').disabled = !live.length;
+    panel.querySelector('#stps_replace_all').disabled = !live.length;
+    panel.querySelector('#stps_replace_all').textContent = total ? `Replace all (${total})` : 'Replace all';
+    const undo = panel.querySelector('#stps_undo');
+    undo.hidden = !(state.undo && state.undo.chatKey === currentChatKey());
+    const note = panel.querySelector('#stps_replace_note');
+    const notes = [];
+    if (others) notes.push('Replace only changes this chat. Open another chat to replace there.');
+    if (settings().useRegex) notes.push('Regex is on: use $1, $2… for groups and $& for the whole match.');
+    note.textContent = notes.join(' ');
+    note.hidden = !notes.length;
+}
+
+/** Remembers a message as it was, once per replace, so Undo can put it back. */
+function snapshot(undo, mesId) {
+    if (undo.items.has(mesId)) return;
+    const m = getCtx().chat[mesId];
+    undo.items.set(mesId, {
+        mes: m.mes,
+        swipes: Array.isArray(m.swipes) ? m.swipes.slice() : undefined,
+        displayText: m.extra?.display_text,
+    });
+}
+
+/**
+ * Changes one message: its shown text, plus its other swipes when "Other swipes" is on.
+ * limit 1 changes only the first match (in the shown text if it has one, else in the first swipe that does).
+ */
+function replaceInMessage(mesId, re, replacement, s, undo, limit = Infinity) {
+    const m = getCtx().chat[mesId];
+    if (!m || typeof m !== 'object') return 0;
+    let changed = 0;
+    const shown = replaceIn(String(m.mes ?? ''), re, replacement, s.useRegex, limit);
+    if (shown.count) {
+        snapshot(undo, mesId);
+        m.mes = shown.text;
+        if (Array.isArray(m.swipes) && Number.isInteger(m.swipe_id) && m.swipe_id in m.swipes) m.swipes[m.swipe_id] = m.mes;
+        changed += shown.count;
+    }
+    if (s.includeSwipes && Array.isArray(m.swipes)) {
+        for (let k = 0; k < m.swipes.length && changed < limit; k++) {
+            if (k === m.swipe_id) continue;
+            const other = replaceIn(String(m.swipes[k] ?? ''), re, replacement, s.useRegex, limit - changed);
+            if (!other.count) continue;
+            snapshot(undo, mesId);
+            m.swipes[k] = other.text;
+            changed += other.count;
+        }
+    }
+    return changed;
+}
+
+/** Shows the changed messages, tells other extensions, and saves the chat. */
+async function commitMessages(ids) {
+    const ctx = getCtx();
+    const ev = getEventTypes();
+    state.suppressRerun = true;
+    try {
+        for (const id of ids) {
+            const m = ctx.chat[id];
+            if (!m) continue;
+            // The text other extensions showed in place of the message is out of date now.
+            if (m.extra && typeof m.extra === 'object') delete m.extra.display_text;
+            try { if (ev.MESSAGE_EDITED) await ctx.eventSource.emit(ev.MESSAGE_EDITED, id); } catch (e) { console.warn(LOG, e); }
+            try { if (getMesEl(id) && typeof ctx.updateMessageBlock === 'function') ctx.updateMessageBlock(id, m); } catch (e) { console.warn(LOG, e); }
+            try { if (ev.MESSAGE_UPDATED) await ctx.eventSource.emit(ev.MESSAGE_UPDATED, id); } catch (e) { console.warn(LOG, e); }
+        }
+        await ctx.saveChat();
+    } finally {
+        state.suppressRerun = false;
+    }
+}
+
+function newUndo() {
+    return { chatKey: currentChatKey(), items: new Map() };
+}
+
+/** Replaces the first match in the selected result's message, then selects the next match. */
+async function replaceOne() {
+    if (state.replacing) return;
+    const { s, replacement, re } = replaceInputs();
+    if (!re) return;
+    const live = liveResults();
+    if (!live.length) return;
+    let r = state.results[state.current];
+    if (!r || !r.live) r = live[0];
+    const idx = state.results.indexOf(r);
+
+    state.replacing = true;
+    try {
+        // A single replace adds to the last one's undo while you stay in the same chat.
+        const undo = state.undo && state.undo.chatKey === currentChatKey() && state.undo.single ? state.undo : { ...newUndo(), single: true };
+        const n = replaceInMessage(r.mesId, re, replacement, s, undo, 1);
+        if (!n) { await runSearch(); return; }
+        state.undo = undo;
+        await commitMessages([r.mesId]);
+        await runSearch();
+        // Stay on this message while it still has matches; otherwise move on to the one that took its place.
+        if (state.current < 0 && state.results.length) state.current = Math.min(idx, state.results.length - 1);
+        markActive();
+        if (state.current >= 0) {
+            const next = state.results[state.current];
+            if (next.live) await jumpToMessage(next.mesId, re);
+        }
+    } catch (e) {
+        console.error(LOG, e);
+        toast('error', `Could not replace: ${e.message || e}`);
+    } finally {
+        state.replacing = false;
+        updateReplaceUi();
+    }
+}
+
+/** Replaces every match in the current chat, after asking. */
+async function replaceAll() {
+    if (state.replacing) return;
+    const { s, query, replacement, re } = replaceInputs();
+    if (!re) return;
+    const ctx = getCtx();
+    // Every match in the chat, not only the results shown (those stop at the result limit).
+    const hits = searchMessages(ctx.chat, re, { ...s, includeSwipes: false });
+    let total = hits.reduce((n, r) => n + r.count, 0);
+    let swipeHits = 0;
+    if (s.includeSwipes) {
+        for (const m of ctx.chat) {
+            if (!includedByFilters(m, s) || !Array.isArray(m.swipes)) continue;
+            m.swipes.forEach((t, k) => { if (k !== m.swipe_id) swipeHits += findAll(String(t ?? ''), re).length; });
+        }
+    }
+    total += swipeHits;
+    if (!total) { toast('info', 'Nothing to replace in this chat.'); return; }
+
+    const what = `<b>${total}</b> match${total === 1 ? '' : 'es'} of <q>${escapeHtml(query)}</q>`;
+    const withWhat = replacement ? `with <q>${escapeHtml(replacement)}</q>` : 'with nothing (they will be deleted)';
+    const message = `<h3>Replace all?</h3><p>This changes ${what} in this chat ${withWhat}${swipeHits ? `, including ${swipeHits} in other swipes` : ''}.</p><p>You can undo it from the search panel until you replace again.</p>`;
+    let ok = false;
+    try {
+        if (ctx.Popup && ctx.POPUP_TYPE) ok = await new ctx.Popup(message, ctx.POPUP_TYPE.CONFIRM, '', { okButton: 'Replace all', cancelButton: 'Cancel' }).show();
+        else ok = window.confirm(`Replace ${total} matches in this chat?`);
+    } catch { ok = window.confirm(`Replace ${total} matches in this chat?`); }
+    if (!ok) return;
+
+    state.replacing = true;
+    try {
+        const undo = newUndo();
+        const ids = [];
+        let done = 0;
+        for (let i = 0; i < ctx.chat.length; i++) {
+            // Same message filters as the search (user, character, system).
+            if (!includedByFilters(ctx.chat[i], s)) continue;
+            const n = replaceInMessage(i, re, replacement, s, undo);
+            if (n) { ids.push(i); done += n; }
+        }
+        state.undo = undo;
+        await commitMessages(ids);
+        toast('success', `Replaced ${done} match${done === 1 ? '' : 'es'} in ${ids.length} message${ids.length === 1 ? '' : 's'}.`);
+        clearHighlight();
+        await runSearch();
+    } catch (e) {
+        console.error(LOG, e);
+        toast('error', `Could not replace: ${e.message || e}`);
+    } finally {
+        state.replacing = false;
+        updateReplaceUi();
+    }
+}
+
+/** Puts back every message the last replace changed. */
+async function undoReplace() {
+    const undo = state.undo;
+    if (!undo || undo.chatKey !== currentChatKey() || state.replacing) return;
+    const ctx = getCtx();
+    state.replacing = true;
+    try {
+        const ids = [];
+        for (const [id, before] of undo.items) {
+            const m = ctx.chat[id];
+            if (!m) continue;
+            m.mes = before.mes;
+            if (before.swipes) m.swipes = before.swipes.slice();
+            ids.push(id);
+        }
+        state.undo = null;
+        await commitMessages(ids);
+        // Restore other extensions' display text after the edit events have run.
+        for (const [id, before] of undo.items) {
+            const m = ctx.chat[id];
+            if (m && before.displayText !== undefined) {
+                m.extra = m.extra && typeof m.extra === 'object' ? m.extra : {};
+                m.extra.display_text = before.displayText;
+                try { if (getMesEl(id)) ctx.updateMessageBlock(id, m); } catch { /* shown as plain text */ }
+            }
+        }
+        if (undo.items.size && [...undo.items.values()].some((b) => b.displayText !== undefined)) await ctx.saveChat();
+        toast('success', `Put back ${ids.length} message${ids.length === 1 ? '' : 's'}.`);
+        await runSearch();
+    } catch (e) {
+        console.error(LOG, e);
+        toast('error', `Could not undo: ${e.message || e}`);
+    } finally {
+        state.replacing = false;
+        updateReplaceUi();
+    }
 }
 
 /* ------------------------------------------------------------------ */
