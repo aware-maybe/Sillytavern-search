@@ -1129,22 +1129,25 @@ function bindEvents() {
 }
 
 /* ---------- Starkit look ----------
- * The Starkit extensions share two looks: Space Age (the default) and Classic, which
- * follows your SillyTavern theme. There are two switches, both saved in
- * extensionSettings.starkit and shared by every Starkit extension:
- *   panelStyle  the extension panels (the Hangar and each extension's settings)
- *   style       everything outside them (search bars, the shortcut bar, popups)
- * Each switch toggles one class on <body>, so a change restyles every Starkit
- * extension at once. Every copy of the switches listens for "starkit:look" to stay in step. */
+ * Two looks: Space Age (the default) and Classic, which follows your SillyTavern theme.
+ * This extension has two switches of its own, which change only this extension:
+ *   panelStyle  its settings panel
+ *   style       everything outside it (the search panel, preset popover and filter boxes)
+ * They are saved in extensionSettings.starkit.ships.stps. The Starkit Hangar's switches are
+ * saved at the top of extensionSettings.starkit and set every Starkit extension at once: they
+ * clear each extension's own choice, and a switch with no choice of its own follows the Hangar.
+ * Every copy of the switches listens for "starkit:look" to stay in step. */
+const STARKIT_ID = 'stps';
 const STARKIT_LOOKS = [
-    { key: 'panelStyle', cls: 'starkit-space-age-panels', label: 'Extension panels', hint: 'The Starkit Hangar and these settings' },
-    { key: 'style', cls: 'starkit-space-age', label: 'Outside the panels', hint: 'Search bars, the shortcut bar and popups' },
+    { key: 'panelStyle', cls: 'stps-space-age-panels', label: 'Settings panel', hint: 'These settings' },
+    { key: 'style', cls: 'stps-space-age', label: 'Outside the panel', hint: 'The search panel, preset popover and filter boxes' },
 ];
 
 function getStarkitLook(key) {
-    const saved = SillyTavern.getContext().extensionSettings?.starkit ?? {};
+    const all = SillyTavern.getContext().extensionSettings?.starkit ?? {};
+    const own = all.ships?.[STARKIT_ID] ?? {};
     // Before there were two switches, "style" set both; the panels follow it until set on their own.
-    const value = key === 'panelStyle' ? (saved.panelStyle ?? saved.style) : saved.style;
+    const value = own[key] ?? (key === 'panelStyle' ? (all.panelStyle ?? all.style) : all.style);
     return value === 'classic' ? 'classic' : 'space-age';
 }
 
@@ -1156,12 +1159,18 @@ function applyStarkitStyle() {
     } catch { /* keep the current look */ }
 }
 
+// The Hangar, or this extension's own switches, changed a look.
+document.addEventListener('starkit:look', applyStarkitStyle);
+
 function setStarkitLook(key, value) {
     const c = SillyTavern.getContext();
-    if (!c.extensionSettings.starkit || typeof c.extensionSettings.starkit !== 'object') c.extensionSettings.starkit = {};
-    c.extensionSettings.starkit[key] = value === 'classic' ? 'classic' : 'space-age';
+    const isObject = v => v && typeof v === 'object';
+    if (!isObject(c.extensionSettings.starkit)) c.extensionSettings.starkit = {};
+    const all = c.extensionSettings.starkit;
+    if (!isObject(all.ships)) all.ships = {};
+    if (!isObject(all.ships[STARKIT_ID])) all.ships[STARKIT_ID] = {};
+    all.ships[STARKIT_ID][key] = value === 'classic' ? 'classic' : 'space-age';
     c.saveSettingsDebounced();
-    applyStarkitStyle();
     document.dispatchEvent(new CustomEvent('starkit:look'));
 }
 
@@ -1170,7 +1179,7 @@ function buildStarkitLookControls() {
     const box = document.createElement('div');
     box.className = 'starkit-look';
     const paint = () => {
-        box.innerHTML = '<div class="starkit-look-title">Look <small>shared by every Starkit extension</small></div>' + STARKIT_LOOKS.map(look => {
+        box.innerHTML = '<div class="starkit-look-title">Look <small>this extension only</small></div>' + STARKIT_LOOKS.map(look => {
             const current = getStarkitLook(look.key);
             const button = (value, text) => `<button type="button" class="starkit-look-btn${current === value ? ' is-on' : ''}" data-key="${look.key}" data-value="${value}" aria-pressed="${current === value}">${text}</button>`;
             return `<div class="starkit-look-row">
