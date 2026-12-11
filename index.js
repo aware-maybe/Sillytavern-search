@@ -1439,37 +1439,50 @@ function bindEvents() {
 }
 
 /* ---------- Starkit look ----------
- * Two looks: Space Age (the default) and Classic, which follows your SillyTavern theme.
- * This extension has two switches of its own, which change only this extension:
+ * Three looks: Space Age (the default), Cosmic Arcade, and Classic, which follows your
+ * SillyTavern theme. This extension has two choices of its own, which change only this extension:
  *   panelStyle  its settings panel
  *   style       everything outside it (the search panel, preset popover and filter boxes)
- * They are saved in extensionSettings.starkit.ships.stps. The Starkit Hangar's switches are
+ * They are saved in extensionSettings.starkit.ships.stps. The Starkit Hangar's choices are
  * saved at the top of extensionSettings.starkit and set every Starkit extension at once: they
- * clear each extension's own choice, and a switch with no choice of its own follows the Hangar.
- * Every copy of the switches listens for "starkit:look" to stay in step. */
+ * clear each extension's own choice, and a choice left unset here follows the Hangar.
+ * Cosmic Arcade is built on Space Age: both put the Space Age class on <body>, and Arcade adds
+ * its own class, which recolours and reshapes the Space Age rules.
+ * Every copy of the controls listens for "starkit:look" to stay in step. */
 const STARKIT_ID = 'stps';
 const STARKIT_LOOKS = [
-    { key: 'panelStyle', cls: 'stps-space-age-panels', label: 'Settings panel', hint: 'These settings' },
-    { key: 'style', cls: 'stps-space-age', label: 'Outside the panel', hint: 'The search panel, preset popover and filter boxes' },
+    { key: 'panelStyle', cls: 'stps-space-age-panels', arcade: 'stps-arcade-panels', label: 'Settings panel', hint: 'These settings' },
+    { key: 'style', cls: 'stps-space-age', arcade: 'stps-arcade', label: 'Outside the panel', hint: 'The search panel, preset popover and filter boxes' },
 ];
+const STARKIT_THEMES = [
+    { value: 'space-age', name: 'Space Age', note: "Retro '72 sunset stripes" },
+    { value: 'arcade', name: 'Cosmic Arcade', note: 'Neon, pixel type and scanlines' },
+    { value: 'classic', name: 'Classic', note: 'Follows your SillyTavern theme' },
+];
+
+function normalizeStarkitLook(value) {
+    return value === 'classic' || value === 'arcade' ? value : 'space-age';
+}
 
 function getStarkitLook(key) {
     const all = SillyTavern.getContext().extensionSettings?.starkit ?? {};
     const own = all.ships?.[STARKIT_ID] ?? {};
     // Before there were two switches, "style" set both; the panels follow it until set on their own.
     const value = own[key] ?? (key === 'panelStyle' ? (all.panelStyle ?? all.style) : all.style);
-    return value === 'classic' ? 'classic' : 'space-age';
+    return normalizeStarkitLook(value);
 }
 
 function applyStarkitStyle() {
     try {
         for (const look of STARKIT_LOOKS) {
-            document.body.classList.toggle(look.cls, getStarkitLook(look.key) === 'space-age');
+            const value = getStarkitLook(look.key);
+            document.body.classList.toggle(look.cls, value !== 'classic');
+            document.body.classList.toggle(look.arcade, value === 'arcade');
         }
     } catch { /* keep the current look */ }
 }
 
-// The Hangar, or this extension's own switches, changed a look.
+// The Hangar, or this extension's own controls, changed a look.
 document.addEventListener('starkit:look', applyStarkitStyle);
 
 function setStarkitLook(key, value) {
@@ -1479,28 +1492,69 @@ function setStarkitLook(key, value) {
     const all = c.extensionSettings.starkit;
     if (!isObject(all.ships)) all.ships = {};
     if (!isObject(all.ships[STARKIT_ID])) all.ships[STARKIT_ID] = {};
-    all.ships[STARKIT_ID][key] = value === 'classic' ? 'classic' : 'space-age';
+    all.ships[STARKIT_ID][key] = normalizeStarkitLook(value);
     c.saveSettingsDebounced();
     document.dispatchEvent(new CustomEvent('starkit:look'));
 }
 
-/** The two Look switches, ready to drop into a settings drawer. */
+/** Three colour dots that preview a look. */
+function starkitSwatch(value) {
+    return `<span class="starkit-sw starkit-sw-${value}" aria-hidden="true"><i></i><i></i><i></i></span>`;
+}
+
+/** The two Look dropdowns, ready to drop into a settings drawer. */
 function buildStarkitLookControls() {
     const box = document.createElement('div');
     box.className = 'starkit-look';
+    let openKey = null;
     const paint = () => {
         box.innerHTML = '<div class="starkit-look-title">Look <small>this extension only</small></div>' + STARKIT_LOOKS.map(look => {
             const current = getStarkitLook(look.key);
-            const button = (value, text) => `<button type="button" class="starkit-look-btn${current === value ? ' is-on' : ''}" data-key="${look.key}" data-value="${value}" aria-pressed="${current === value}">${text}</button>`;
+            const theme = STARKIT_THEMES.find(t => t.value === current);
+            const open = openKey === look.key;
+            const options = STARKIT_THEMES.map(t => `
+                <button type="button" role="option" class="starkit-dd-opt${t.value === current ? ' is-on' : ''}" data-key="${look.key}" data-value="${t.value}" aria-selected="${t.value === current}">
+                    ${starkitSwatch(t.value)}<span class="starkit-dd-text"><b>${t.name}</b><small>${t.note}</small></span><i class="fa-solid fa-check starkit-dd-check" aria-hidden="true"></i>
+                </button>`).join('');
             return `<div class="starkit-look-row">
                 <div class="starkit-look-text"><span>${look.label}</span><small>${look.hint}</small></div>
-                <div class="starkit-look-seg" role="group" aria-label="${look.label}">${button('space-age', 'Space Age')}${button('classic', 'Classic')}</div>
+                <div class="starkit-dd${open ? ' is-open' : ''}">
+                    <button type="button" class="starkit-dd-btn" data-toggle="${look.key}" aria-haspopup="listbox" aria-expanded="${open}" aria-label="${look.label}: ${theme.name}">
+                        ${starkitSwatch(current)}<span class="starkit-dd-name">${theme.name}</span><i class="fa-solid fa-chevron-down starkit-dd-chev" aria-hidden="true"></i>
+                    </button>
+                    <div class="starkit-dd-menu" role="listbox" aria-label="${look.label}"${open ? '' : ' hidden'}>${options}</div>
+                </div>
             </div>`;
         }).join('');
     };
     box.addEventListener('click', event => {
-        const button = event.target.closest('.starkit-look-btn');
-        if (button) setStarkitLook(button.dataset.key, button.dataset.value);
+        const toggle = event.target.closest('.starkit-dd-btn');
+        if (toggle) {
+            openKey = openKey === toggle.dataset.toggle ? null : toggle.dataset.toggle;
+            paint();
+            box.querySelector('.starkit-dd.is-open .starkit-dd-opt.is-on')?.focus();
+            return;
+        }
+        const option = event.target.closest('.starkit-dd-opt');
+        if (option) {
+            openKey = null;
+            setStarkitLook(option.dataset.key, option.dataset.value);
+            box.querySelector(`.starkit-dd-btn[data-toggle="${option.dataset.key}"]`)?.focus();
+        }
+    });
+    box.addEventListener('keydown', event => {
+        if (event.key === 'Escape' && openKey) {
+            const key = openKey;
+            openKey = null;
+            paint();
+            box.querySelector(`.starkit-dd-btn[data-toggle="${key}"]`)?.focus();
+            event.stopPropagation();
+        }
+    });
+    // A tap anywhere else closes an open list.
+    document.addEventListener('click', event => {
+        // A tap on this box's own button redraws it, so its target is no longer on the page: skip those.
+        if (openKey && event.target.isConnected && !box.contains(event.target)) { openKey = null; paint(); }
     });
     document.addEventListener('starkit:look', paint);
     paint();

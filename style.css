@@ -1275,3 +1275,262 @@ body.stps-space-age-panels #stps_settings .starkit-look-seg .starkit-look-btn.is
     background: var(--sa-primary);
     box-shadow: inset 0 -3px 0 rgba(0, 0, 0, .25);
 }
+
+
+/* ==========================================================================
+   STARKIT · COSMIC ARCADE
+   Neon mint, magenta and yellow on near-black, pixel type, hard drop shadows
+   and faint CRT scanlines. Arcade is built on Space Age: <body> keeps the
+   Space Age class, and "stps-arcade" (outside the panel) or
+   "stps-arcade-panels" (the settings panel) recolours and reshapes it.
+   The colours are set on this extension's own elements, not on <body>, so
+   the panel and the rest can wear different looks.
+   Silkscreen and Space Grotesk are bundled in fonts/ (SIL Open Font License).
+   ========================================================================== */
+@font-face {
+    font-family: "Starkit Silkscreen";
+    src: url("fonts/silkscreen-latin-400-normal.woff2") format("woff2");
+    font-weight: 400; font-style: normal; font-display: swap;
+}
+@font-face {
+    font-family: "Starkit Space Grotesk";
+    src: url("fonts/space-grotesk-latin-400-normal.woff2") format("woff2");
+    font-weight: 400; font-style: normal; font-display: swap;
+}
+@font-face {
+    font-family: "Starkit Space Grotesk";
+    src: url("fonts/space-grotesk-latin-700-normal.woff2") format("woff2");
+    font-weight: 700; font-style: normal; font-display: swap;
+}
+
+body.stps-arcade .stps-panel,
+body.stps-arcade .stps-pop,
+body.stps-arcade .stps-filter-box,
+body.stps-arcade .menu_button.stps-preset-btn,
+body.stps-arcade #chat,
+body.stps-arcade-panels #stps_settings {
+    --sa-bg: #0b0620;
+    --sa-deep: #06040f;
+    --sa-surface: #150d33;
+    --sa-surface-2: #1f1450;
+    --sa-picked: #12234a;
+    --sa-ink: #ecf0ff;
+    --sa-muted: #8b84c7;
+    --sa-line: #4b33b5;
+    --sa-item-line: #2d2170;
+    --sa-btn-line: #6a4fe0;
+    --sa-orange: #39f5d0;
+    --sa-gold: #ffe14d;
+    --sa-red: #ff4fd8;
+    --sa-teal: #7aa7ff;
+    --sa-display: "Starkit Silkscreen", "Silkscreen", "Courier New", monospace;
+    --sa-mono: "Starkit Space Grotesk", "Space Grotesk", system-ui, sans-serif;
+    --sa-panel-bg:
+        radial-gradient(1.5px 1.5px at 12% 18%, #fff 98%, transparent),
+        radial-gradient(1.5px 1.5px at 72% 34%, #39f5d0 98%, transparent),
+        radial-gradient(2px 2px at 44% 82%, #ff4fd8 98%, transparent),
+        radial-gradient(1.5px 1.5px at 90% 76%, #ffe14d 98%, transparent),
+        radial-gradient(1px 1px at 50% 50%, rgba(255, 255, 255, .45) 98%, transparent) 0 0 / 37px 41px,
+        radial-gradient(1px 1px at 50% 50%, rgba(57, 245, 208, .35) 98%, transparent) 11px 19px / 53px 47px,
+        linear-gradient(180deg, #0b0620, #120838);
+    --sa-stripes-bottom:
+        linear-gradient(#39f5d0 0 0) left calc(100% - 10px) / 100% 2px no-repeat,
+        linear-gradient(#ff4fd8 0 0) left calc(100% - 5px) / 100% 2px no-repeat,
+        linear-gradient(#ffe14d 0 0) left bottom / 100% 2px no-repeat;
+    --sa-stripes-top:
+        linear-gradient(#ffe14d 0 0) left 0 / 100% 2px no-repeat,
+        linear-gradient(#ff4fd8 0 0) left 5px / 100% 2px no-repeat,
+        linear-gradient(#39f5d0 0 0) left 10px / 100% 2px no-repeat;
+    --sa-track-on: repeating-linear-gradient(90deg, #39f5d0 0 6px, #2bd4b3 6px 12px);
+    --sa-primary: linear-gradient(180deg, #5cffe0, #22d8b4);
+    --sa-btn-shadow: 3px 3px 0 #000;
+    --sa-panel-shadow: 0 0 0 2px #000, 6px 6px 0 #000, 0 0 40px rgba(57, 245, 208, .14);
+}
+
+/* square corners, pixel style */
+body.stps-arcade .stps-panel,
+body.stps-arcade .stps-pop,
+body.stps-arcade .stps-filter-box,
+body.stps-arcade .menu_button.stps-preset-btn,
+body.stps-arcade .stps-panel *,
+body.stps-arcade .stps-pop *,
+body.stps-arcade .stps-filter-box *,
+body.stps-arcade .menu_button.stps-preset-btn *,
+body.stps-arcade-panels #stps_settings,
+body.stps-arcade-panels #stps_settings *,
+body.stps-arcade-panels #stps_settings .inline-drawer-content :is(input, select, textarea, .text_pole, .menu_button, button) {
+    border-radius: 3px !important;
+}
+
+/* buttons press down into their hard shadow */
+body.stps-arcade .stps-panel :is(button, .menu_button, [role="button"]),
+body.stps-arcade .stps-pop :is(button, .menu_button, [role="button"]),
+body.stps-arcade .stps-filter-box :is(button, .menu_button, [role="button"]),
+body.stps-arcade .menu_button.stps-preset-btn :is(button, .menu_button, [role="button"]),
+body.stps-arcade-panels #stps_settings :is(button, .menu_button) {
+    transition: transform .06s, box-shadow .06s;
+}
+body.stps-arcade .stps-panel :is(button, .menu_button, [role="button"]):active,
+body.stps-arcade .stps-pop :is(button, .menu_button, [role="button"]):active,
+body.stps-arcade .stps-filter-box :is(button, .menu_button, [role="button"]):active,
+body.stps-arcade .menu_button.stps-preset-btn :is(button, .menu_button, [role="button"]):active,
+body.stps-arcade-panels #stps_settings :is(button, .menu_button):active {
+    transform: translate(2px, 2px);
+    box-shadow: 1px 1px 0 #000 !important;
+}
+
+/* faint CRT scanlines over the big windows */
+body.stps-arcade .stps-panel::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    z-index: 3;
+    pointer-events: none;
+    border-radius: inherit;
+    background: repeating-linear-gradient(180deg, transparent 0 2px, rgba(0, 0, 0, .2) 2px 3px);
+}
+
+/* the settings drawer header */
+body.stps-arcade-panels #stps_settings .inline-drawer-header b {
+    text-transform: uppercase;
+    letter-spacing: .03em;
+    text-shadow: 2px 2px 0 #ff4fd8;
+}
+
+/* ==========================================================================
+   LOOK DROPDOWN (in the settings panel)
+   ========================================================================== */
+.starkit-dd {
+    position: relative;
+    flex: 0 0 auto;
+    min-width: 168px;
+}
+.starkit-dd-btn,
+.starkit-dd-opt {
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    width: 100%;
+    margin: 0;
+    font: inherit;
+    text-align: left;
+    color: var(--SmartThemeBodyColor, #dcdcd2);
+    cursor: pointer;
+}
+.starkit-dd-btn {
+    min-height: 38px;
+    padding: 6px 10px;
+    background: color-mix(in srgb, var(--SmartThemeBodyColor, #dcdcd2) 8%, transparent);
+    border: 1px solid color-mix(in srgb, var(--SmartThemeBodyColor, #dcdcd2) 12%, transparent);
+    border-radius: 7px;
+}
+.starkit-dd-btn:hover,
+.starkit-dd.is-open .starkit-dd-btn {
+    border-color: color-mix(in srgb, var(--SmartThemeQuoteColor, #e18a24) 55%, transparent);
+}
+.starkit-dd-name { flex: 1 1 auto; font-weight: 600; white-space: nowrap; }
+.starkit-dd-chev { font-size: .8em; opacity: .7; transition: transform .15s; }
+.starkit-dd.is-open .starkit-dd-chev { transform: rotate(180deg); }
+.starkit-dd.is-open {
+    flex: 1 1 100%;
+}
+/* opens in place, pushing what is below down, so the settings drawer never clips it */
+.starkit-dd-menu {
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+    width: 100%;
+    margin-top: 5px;
+    padding: 5px;
+    background: var(--SmartThemeBlurTintColor, #171717);
+    border: 1px solid color-mix(in srgb, var(--SmartThemeBodyColor, #dcdcd2) 14%, transparent);
+    border-radius: 10px;
+    box-shadow: 0 10px 28px var(--SmartThemeShadowColor, rgba(0, 0, 0, .5));
+}
+.starkit-dd-menu[hidden] { display: none; }
+.starkit-dd-opt {
+    padding: 7px 9px;
+    background: transparent;
+    border: 1px solid transparent;
+    border-radius: 7px;
+}
+.starkit-dd-opt:hover,
+.starkit-dd-opt:focus-visible {
+    outline: none;
+    background: color-mix(in srgb, var(--SmartThemeBodyColor, #dcdcd2) 8%, transparent);
+}
+.starkit-dd-opt.is-on {
+    background: color-mix(in srgb, var(--SmartThemeQuoteColor, #e18a24) 16%, transparent);
+    border-color: color-mix(in srgb, var(--SmartThemeQuoteColor, #e18a24) 55%, transparent);
+}
+.starkit-dd-text { display: flex; flex: 1 1 auto; flex-direction: column; min-width: 0; }
+.starkit-dd-text b { font-weight: 600; }
+.starkit-dd-text small { font-size: .8em; opacity: .62; }
+.starkit-dd-check { visibility: hidden; color: var(--SmartThemeQuoteColor, #e18a24); }
+.starkit-dd-opt.is-on .starkit-dd-check { visibility: visible; }
+.starkit-sw { display: inline-flex; flex: none; gap: 2px; }
+.starkit-sw i { width: 9px; height: 18px; border-radius: 2px; }
+.starkit-sw-space-age i:nth-child(1) { background: #e2412b; }
+.starkit-sw-space-age i:nth-child(2) { background: #ff7a1a; }
+.starkit-sw-space-age i:nth-child(3) { background: #f2b636; }
+.starkit-sw-arcade i:nth-child(1) { background: #39f5d0; }
+.starkit-sw-arcade i:nth-child(2) { background: #ff4fd8; }
+.starkit-sw-arcade i:nth-child(3) { background: #ffe14d; }
+.starkit-sw-classic i:nth-child(1) { background: var(--SmartThemeQuoteColor, #e18a24); }
+.starkit-sw-classic i:nth-child(2) { background: var(--SmartThemeEmColor, #919191); }
+.starkit-sw-classic i:nth-child(3) { background: var(--SmartThemeBodyColor, #dcdcd2); }
+@media (max-width: 480px) {
+    .starkit-look-row { flex-wrap: wrap; }
+    .starkit-dd { flex: 1 1 100%; }
+}
+
+/* Space Age (and Arcade, which recolours it) */
+body.stps-space-age-panels #stps_settings .starkit-dd-btn,
+body.stps-space-age-panels #stps_settings .starkit-dd-opt {
+    color: var(--sa-ink);
+    font-family: var(--sa-mono);
+}
+body.stps-space-age-panels #stps_settings .starkit-dd-btn {
+    background: var(--sa-surface-2);
+    border: 1.5px solid var(--sa-btn-line);
+    border-bottom: 3px solid var(--sa-orange);
+    border-radius: 999px;
+    box-shadow: var(--sa-btn-shadow);
+}
+body.stps-space-age-panels #stps_settings .starkit-dd-btn:hover,
+body.stps-space-age-panels #stps_settings .starkit-dd.is-open .starkit-dd-btn {
+    border-color: var(--sa-gold);
+    border-bottom-color: var(--sa-orange);
+}
+body.stps-space-age-panels #stps_settings .starkit-dd-name,
+body.stps-space-age-panels #stps_settings .starkit-dd-text b { font-weight: 700; }
+body.stps-space-age-panels #stps_settings .starkit-dd-menu {
+    background: var(--sa-stripes-top), var(--sa-bg);
+    padding-top: 18px;
+    border: 1.5px solid var(--sa-line);
+    border-radius: 16px;
+    box-shadow: var(--sa-panel-shadow);
+}
+body.stps-space-age-panels #stps_settings .starkit-dd-opt { border-radius: 12px; }
+body.stps-space-age-panels #stps_settings .starkit-dd-opt:hover,
+body.stps-space-age-panels #stps_settings .starkit-dd-opt:focus-visible { background: var(--sa-surface-2); }
+body.stps-space-age-panels #stps_settings .starkit-dd-opt.is-on {
+    background: var(--sa-picked);
+    border-color: var(--sa-orange);
+}
+body.stps-space-age-panels #stps_settings .starkit-dd-text small { color: var(--sa-muted); opacity: 1; }
+body.stps-space-age-panels #stps_settings .starkit-dd-check { color: var(--sa-orange); }
+body.stps-space-age-panels #stps_settings .starkit-sw i { border-radius: 999px; width: 8px; height: 16px; }
+
+/* Cosmic Arcade extras for the dropdown */
+body.stps-arcade-panels #stps_settings .starkit-dd-name,
+body.stps-arcade-panels #stps_settings .starkit-dd-text b {
+    font-family: var(--sa-display);
+    font-weight: 400;
+    text-transform: uppercase;
+    letter-spacing: .03em;
+}
+body.stps-arcade-panels #stps_settings .starkit-dd-btn { border-bottom-width: 1.5px; }
+body.stps-arcade-panels #stps_settings .starkit-dd-menu { padding-top: 16px; }
+body.stps-arcade-panels #stps_settings .starkit-dd-opt.is-on { box-shadow: inset 4px 0 0 var(--sa-orange); }
+body.stps-arcade-panels #stps_settings .starkit-sw i { border-radius: 0 !important; box-shadow: 0 0 6px currentColor; }
